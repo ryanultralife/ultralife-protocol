@@ -1,0 +1,440 @@
+# Signer + Scoped Delegation Spec (UP-1)
+
+Protocol-native thin signer and validator-enforced scoped delegation for UltraLife Protocol.
+Covers the `work_auction` labor loop, **UBI claiming**, and **bioregion identity / local access**.
+
+Requested by Ryan via Cofounder, 2026-11-29. Written against `main` @ `053ecd56` (2026-09-22). Branch: `grok-bot/ul-protocol`.
+
+---
+
+## Honesty & Verification Status
+
+| Item | Status |
+|------|--------|
+| Status | **Architecture spec only.** Not implemented. Not deployed. No new validator exists. |
+| Tested | **No.** |
+| CI | **Not run** for this doc. `main` CI is failing (last 3 runs on `main`, 2026-09-22, all `failure`). `.github/workflows/ci.yml` runs `cargo install aiken --version 1.1.21` while `aiken.toml` pins `compiler = "v1.1.23"`. |
+| NOT verified | Aiken compilation of any type or helper below; Plutus V3 ExUnits and tx size for the delegation path; CIP-30 browser harness; passkey / WebAuthn signature verification; end-to-end preprod bid→escrow→pay tx hashes; any UBI claim or bioregion residency tx on preprod. |
+| Labor loop | **NOT live.** No preprod bid-escrow-pay tx hashes. |
+| UBI | **NOT live.** No UBI pool, no claim, no claim tx on preprod. `scripts/ubi.mjs` reads and writes local `deployment.json` only. It builds no chain tx. |
+| Bioregion | **NOT live** as residency or access. `bioregion_policy` is listed as deployed in `docs/TESTNET_STATUS.md`. No bioregion beacon, residency record, or residency tx is documented. `scripts/bioregion.mjs` is local `deployment.json` only. |
+| Identity | Only documented mint is **one Basic pNFT** (`pnft_ml361rj3_dcb6eb37787234c8`, tx `959f5ba6…fe51d`, `docs/TESTNET_STATUS.md`). |
+| Basic | **Cannot transact.** `can_transact(level) = level != Basic` (`lib/ultralife/types.ak`). Basic cannot claim UBI (see Part 1.6). |
+| DNA | No fake DNA. `Standard` is protocol spec, not offered. `build_mint_pnft` is Basic-only. |
+| Mainnet | **None.** No mainnet deploy without real preprod hashes and Ryan's explicit sign-off. |
+| Signing | Ryan signs merges and every binding or on-chain action. The standing Grok protocol bot stays keyless (`docs/RED_TEAM.md`). |
+
+---
+
+## 0. Scope & Architectural Boundary
+
+### 0.1 Why a thin signer + on-chain policy, not a wallet
+
+A general-purpose wallet means seed custody, key rotation, recovery, coin selection UX, multi-asset display, and staking. Each one adds attack surface and none of it is UltraLife-specific. CIP-30 wallets (Eternl, Lace, etc.) and hardware wallets already do it.
+
+What UltraLife needs is narrower:
+
+1. **Policy on L1, not trust in an agent or server.** Spending caps, allowed actions, expiry, and revocation live in an Aiken datum. The Cardano ledger enforces them. A compromised agent or server can at most do what the datum allows.
+2. **No seed on agent boxes.** Agents build unsigned CBOR (they already do: `service/src/builder/work-auction.ts` returns `status: 'UNSIGNED'`, `llm_cannot_sign: true`). A bounded preprod hot key is the only key an agent runner may ever hold, and only under Phase 2.
+3. **A thin portal** that decodes CBOR independently, shows what will happen, and hands the tx to Ryan's existing wallet (CIP-30), hardware/CLI signer, or later a passkey path.
+
+This keeps the model in `docs/LLM_SECURITY_MODEL.md` ("LLM builds unsigned, user signs, chain validates") and adds one thing: a scoped, revocable delegate.
+
+### 0.2 Lane & brand boundary
+
+Ryan clarified on 2026-11-29 that UltraLife Trades is an early operating effort to implement UltraLife Protocol and will eventually roll natively into Protocol. Until then:
+
+- This spec changes nothing in `ultralife-trades-platform`. No Trades-repo changes, no Trades branding here, no ads.
+- The portal described here is a Protocol surface. Trades may consume its unsigned-CBOR contract later through a signed handoff.
+- Worker ads stay off until real jobs exist.
+
+---
+
+## Part 1: Aiken Validator-Enforced Scoped Delegation
+
+### 1.1 Existing primitives (read at `053ecd56`)
+
+| File | What it gives us | Reuse? |
+|------|------------------|--------|
+| `lib/ultralife/types.ak` | `VerificationLevel { Basic, Ward, Standard, Verified, Steward }`, `PnftDatum { pnft_id, owner: VerificationKeyHash, level, bioregion: Option<ByteArray>, dna_hash, guardian, ... }`, `can_transact`, `can_propose`, `voting_weight`, `UbiPoolDatum`, `UbiClaimDatum` | **Yes.** The delegation datum binds to `pnft_id` + `owner`. Level gate reuses `can_transact`. |
+| `validators/pnft.ak` | `PnftRedeemer`: `MintBasic`, `MintWard`, `UpgradeStandard`, `UpgradeWardToStandard`, `UpgradeVerified`, `UpgradeSteward`, `TransferGuardianship`, `Burn`. Every path checks `list.has(tx.extra_signatories, datum.owner)`. | **Unchanged.** All pNFT redeemers stay owner-only. |
+| `validators/work_auction.ak` | `WorkAuctionRedeemer` (`CreateRequest`…`ResolveDispute`), `find_signer_pnft` (pNFT in inputs/ref inputs, owner in `extra_signatories`), `expect can_transact(...)` on `CreateRequest`/`SubmitBid`, `get_pnft_owner` + `extra_signatories` on `StartWork`/`ReleasePayment`/etc. | **Yes.** Replace the owner-signature check with one `authorized(...)` helper. Level gate unchanged. |
+| `validators/ubi.ak` | `UbiRedeemer { FundPool, ClaimUBI { pnft, cycle }, CloseCycle }`. `validate_claim_ubi` requires pNFT in ref inputs with bioregion match and `level != Basic`, owner in `extra_signatories`, payout to owner's key credential. | **Yes.** Swap `claimant_signed` for `authorized(...)`. Payout destination check stays. |
+| `validators/bioregion.ak` | `BioregionRedeemer { CreateBioregion, RegisterResidency, TransferResidency, UpdateHealth, UpdateMetadata }`. Residency paths check owner in `extra_signatories`. `UpdateHealth` needs a Steward signer from this bioregion. | **Unchanged.** Residency and stewardship stay owner-only. |
+| `validators/land_rights.ak` | `GrantAccess`, `RevokeAccess`, `UpdateAccess`, `TransferRight`, `TransferStewardship`, ... `verify_pnft_signed` uses `extra_signatories`. | Owner-only for rights changes. Paying a posted `access_fee` can be delegated under cap. |
+| `validators/commons.ak` | `IssuePermit`, `RecordExtraction`, `RecordService`, `PayWages`, ... | `RecordExtraction` against an existing owner-held permit can be delegated. `IssuePermit` / `AssignOperator` stay owner-only. |
+| `validators/records.ak` | `PostRecord { record: RecordDatum }` with `RecordAuth { holders, key_hashes, threshold, recovery }` (`lib/ultralife/control.ak`). | **Yes** for engagement/attestation records. See 1.7: `spine_ok` checks only that `key_hashes` entries are 28 bytes. It does not check a signature today. |
+| `validators/governance.ak` | `CreateProposal` (needs `can_propose`), `Vote` (owner signs, `voting_weight`), `Execute`, `Close`. | **Owner-only.** No delegated votes. |
+| `validators/spending_bucket.ak` | `SpendingBucketDatum { owner_pnft, buckets, ... }`, `BucketPeriod`, period rollover, `spent_this_period` accounting, `get_current_time` from `validity_range.lower_bound`. | **Pattern reuse only.** See 1.2. |
+| `lib/ultralife/control.ak` | Plant export control: `ControlBlock`, `ControlAttest` (issuer key hash + `expiry_slot`), `control_allows`. | **Pattern reuse only.** Same "key hash + expiry slot, fail closed" shape. Do not overload it with authority. |
+| `lib/ultralife/prc37.ak` | `current_cycle`, `cycle_start`, `in_ubi_window` (37-day cycles). | **Yes.** UBI auto-claim timing and window alignment. |
+
+### 1.2 Recommendation: a new `validators/delegation_policy.ak` + `lib/ultralife/delegation.ak`
+
+**Recommend a dedicated validator.** Do not extend `spending_bucket.ak` or `control.ak`.
+
+Why not `spending_bucket.ak`:
+- It is the Hydra personal-finance layer (`EnterHydra`/`ExitHydra`, `EmergencyWithdraw`). Mixing agent authority into it widens a validator that already has ten redeemers.
+- `verify_pnft_owner` checks only that the pNFT token is in some input. It does not check a signature. A delegate path needs explicit key checks.
+- `get_current_time` returns `0` on a `NegativeInfinity` lower bound. Delegation must reject non-finite bounds.
+
+Why not `control.ak`: it is plant export control, shared by isotope lots, `work_auction` needs, and marketplace offerings. Authority over a person's funds is a different concern.
+
+What we do reuse: the `spending_bucket` rollover pattern (period start + spent-this-period), the `control.ak` "issuer key hash + expiry slot, fail closed" pattern, and `prc37` cycle helpers.
+
+Shape:
+- `validators/delegation_policy.ak`: one multi-purpose validator with `mint` (state token) and `spend` (vault + policy). Script hash = policy id.
+- `lib/ultralife/delegation.ak`: `authorized(tx, pnft_id, owner, config) -> Bool`, imported by target validators.
+
+### 1.3 Proposed types (unverified Aiken; not compiled)
+
+```aiken
+// lib/ultralife/delegation.ak (proposed)
+use aiken/crypto.{ScriptHash, VerificationKeyHash}
+use cardano/assets.{AssetName, PolicyId}
+
+/// One allowed action: a target script plus a redeemer constructor index.
+/// Example: (work_auction_hash, 3) = SubmitBid.
+pub type AllowedAction {
+  target: ScriptHash,
+  constructor: Int,
+}
+
+pub type Caps {
+  /// Max value out of the vault in one tx.
+  per_tx_lovelace: Int,
+  per_tx_ultra: Int,
+  /// Max value out per rolling window.
+  window_lovelace: Int,
+  window_ultra: Int,
+  /// Window length in ms (POSIX time, matches validity_range).
+  window_ms: Int,
+  /// Max fee the vault may cover per tx.
+  max_fee_lovelace: Int,
+  /// Max validity interval width, e.g. 7_200_000 (2h; work-auction-chain.mjs sets
+  /// invalidHereafter(slot + 7200)). Stops "now" spoofing.
+  max_validity_ms: Int,
+}
+
+pub type DelegationDatum {
+  // --- owner/policy fields (immutable under ExecuteDelegated) ---
+  owner_pnft: AssetName,
+  owner: VerificationKeyHash,
+  delegate: VerificationKeyHash,
+  allowed: List<AllowedAction>,
+  caps: Caps,
+  /// POSIX ms. Delegate path dead after this.
+  valid_until: Int,
+  /// Bumped by UpdatePolicy/Revoke. Lets off-chain caches detect change.
+  nonce: Int,
+  revoked: Bool,
+  // --- accounting fields (the only ones ExecuteDelegated may change) ---
+  window_start: Int,
+  spent_lovelace: Int,
+  spent_ultra: Int,
+}
+
+pub type DelegationRedeemer {
+  /// Delegate acts. Policy fields frozen; accounting updated.
+  ExecuteDelegated
+  /// Owner acts directly through the vault. No caps.
+  OwnerExecute
+  /// Owner changes delegate/allowlist/caps/expiry. nonce + 1.
+  UpdatePolicy { new: DelegationDatum }
+  /// Owner kills the delegate. revoked = True, nonce + 1. Funds may be withdrawn in the same tx.
+  Revoke
+}
+
+pub type DelegationMint {
+  /// Mint one state token, asset name = owner_pnft. Owner signs. Owner pNFT
+  /// is a reference input with can_transact(level).
+  Open
+  /// Burn the state token. Owner signs.
+  Close
+}
+
+pub type DelegationConfig {
+  pnft_policy: PolicyId,
+  token_policy: PolicyId,
+  token_name: AssetName,
+}
+```
+
+Action allowlist note: a bitmask is cheaper but ties bits to constructor order. `List<AllowedAction>` with `(script hash, constructor index)` is explicit and also covers `ubi`, `records`, `commons`, `land_rights`. Keep the list short (≤ 8). ExUnits are NOT verified.
+
+### 1.4 How enforcement works (eUTxO)
+
+**State token.** `Open` mints exactly one token under the delegation policy with asset name `owner_pnft`, and sends it to the delegation script address with an inline `DelegationDatum` where `owner == PnftDatum.owner` of the referenced pNFT and `can_transact(level)` holds. Owner must sign. A datum without this token is ignored by everyone. That stops forged policy UTxOs.
+
+**`ExecuteDelegated` (spend), all must hold:**
+1. `!revoked`.
+2. `tx.extra_signatories` contains `delegate`.
+3. Both validity bounds are `Finite`. `upper - lower <= caps.max_validity_ms`. `upper <= valid_until`.
+4. Owner pNFT (`pnft_policy`, `owner_pnft`) is a **reference input** whose `PnftDatum.owner == datum.owner` and `can_transact(level)`. If Ryan's pNFT is ever downgraded or burned, the delegate dies with it.
+5. **Action allowlist via `tx.redeemers`** (Plutus V3 exposes `Pairs<ScriptPurpose, Redeemer>`). Every `Spend`/`Mint`/`Withdraw` purpose other than this script must belong to a script in `allowed`, and its redeemer's constructor index must be in `allowed` for that script. Any other script purpose fails. So the delegate cannot spend the vault into an un-allowlisted script, mint pNFTs, or touch governance.
+6. **Rolling cap.** `out = value(vault input) - value(continuing output)`, split into lovelace and ULTRA. If `lower >= window_start + window_ms`, the window resets: `window_start' = lower`, spent counters restart from 0. Then require `out_lovelace <= per_tx_lovelace`, `out_ultra <= per_tx_ultra`, `spent_lovelace' = spent_lovelace + out_lovelace <= window_lovelace`, and the same for ULTRA.
+7. **Fee bound.** `tx.fee <= max_fee_lovelace`. The fee counts inside `out_lovelace` when the vault pays it.
+8. **Continuing output invariant.** Exactly one output at this script holding the state token. Its inline datum equals the input datum with only `window_start`, `spent_lovelace`, `spent_ultra` changed (`DelegationDatum { ..old, window_start: w, spent_lovelace: s, spent_ultra: u } == new`). No reference script. No extra tokens dropped in.
+9. **No token theft.** The state token never leaves the script under `ExecuteDelegated`.
+
+**`OwnerExecute` / `UpdatePolicy` / `Revoke`:** `owner` in `extra_signatories`. `UpdatePolicy` requires `new.nonce == old.nonce + 1` and `new.owner == old.owner`, `new.owner_pnft == old.owner_pnft`. `Revoke` sets `revoked = True`, `nonce + 1`. It can withdraw all funds in the same tx. Revocation costs Ryan one tx and is final the moment it lands.
+
+### 1.5 How target validators recognize a delegated action (`lib/ultralife/delegation.ak`)
+
+```aiken
+/// Owner signed, or a live delegation vault for this pNFT is spent in this tx.
+pub fn authorized(
+  tx: Transaction,
+  pnft_id: AssetName,
+  owner: VerificationKeyHash,
+  delegation_policy: PolicyId,
+) -> Bool {
+  list.has(tx.extra_signatories, owner) || list.any(
+    tx.inputs,
+    fn(i) {
+      // State token proves the datum came through Open (owner-signed).
+      quantity_of(i.output.value, delegation_policy, pnft_id) == 1 && when i.output.address.payment_credential is {
+        Script(h) -> h == delegation_policy
+        _ -> False
+      }
+    },
+  )
+}
+```
+
+The target only checks that the vault UTxO for this pNFT is **spent** in the same tx. Spending it runs `delegation_policy.spend`, which enforces delegate signature, expiry, allowlist (including this target's redeemer constructor), caps, and the owner pNFT reference input. So the target gets the delegate checks by composition, without duplicating them.
+
+**Why this cannot weaken `can_transact`:**
+- `work_auction` keeps `expect can_transact(requester.level)` / `expect can_transact(bidder.level)` against the **owner's** pNFT datum. Delegation does not change whose pNFT is checked.
+- `Open` refuses a Basic owner pNFT, and `ExecuteDelegated` re-checks `can_transact` on every use. **A Basic pNFT cannot open a delegation and cannot be represented by one.**
+- `find_signer_pnft` today matches the pNFT whose owner is in `extra_signatories`. For a delegated tx, the target must instead look up the pNFT by **asset name** (`pnft_id` from the redeemer or datum) as a reference input, then call `authorized(tx, pnft_id, datum.owner, ...)`. That lookup is the spoofing guard: the delegate never appears as the owner.
+- A delegate cannot point at someone else's pNFT. The state token's asset name is `owner_pnft`. Only that owner could have minted it.
+
+Target-side change, per validator (proposed, not written):
+
+| Validator | Today | Proposed |
+|-----------|-------|----------|
+| `work_auction.ak` | `find_signer_pnft` + `extra_signatories` | Lookup by `pnft_id`, then `authorized(...)`. `ReleasePayment` keeps `requester_signed \|\| auto_release`, where `requester_signed` becomes `authorized(...)`. |
+| `ubi.ak` | `claimant_signed = list.has(tx.extra_signatories, pnft_data.owner)` | `claimant_ok = authorized(tx, pnft, pnft_data.owner, ...)`. **Payout check `verify_tokens_to_claimant(..., pnft_data.owner)` unchanged.** |
+| `records.ak` | No signature check on `PostRecord` | Require `authorized(...)` for the subject's pNFT, or a signature from one of `auth.key_hashes`. |
+| `commons.ak` `RecordExtraction` | Permit holder signs | `authorized(...)` for the permit holder's pNFT. |
+| `land_rights.ak` access-fee path | Holder signs | `authorized(...)` only for paying a posted `access_fee`. |
+| `pnft.ak`, `bioregion.ak`, `governance.ak`, land `Transfer*`/`GrantAccess`/`RevokeAccess`/`UpdateAccess` | Owner signs | **No change. Never call `authorized`.** These stay `extra_signatories` only. |
+
+### 1.6 UBI claiming under delegation
+
+**Real on-chain rule today (`validators/ubi.ak`, `verify_claimant_pnft`), verbatim:**
+
+```aiken
+// Verify bioregion matches and level is Standard+
+if datum.bioregion == Some(bioregion) && datum.level != Basic {
+```
+
+So **Basic cannot claim UBI**, and the pNFT must already carry `bioregion == Some(pool.bioregion)`. `PnftDatum.bioregion` is documented as `None for Basic`. The only documented pNFT is Basic with no bioregion. **Nobody can claim UBI on preprod today.** Ward passes `level != Basic` on paper. Whether Ward should claim is a policy question for Ryan, not something this spec decides.
+
+**Delegated auto-claim (routine):**
+- Allowlist entry `(ubi_hash, constructor_of(ClaimUBI))`.
+- Delegated tx: spend UBI pool UTxO with `ClaimUBI { pnft, cycle }`, owner pNFT as reference input (already required), vault UTxO spent with `ExecuteDelegated`, delegate signs.
+- **Payout cannot be redirected.** `verify_tokens_to_claimant` sums ULTRA only to outputs whose payment credential is `VerificationKey(pnft_data.owner)`. The delegate's key is not the owner key. The delegation path adds no destination parameter. UBI goes to Ryan's own key address or the tx fails.
+- The vault pays at most `max_fee_lovelace`. A claim moves no vault funds beyond the fee. An extra delegation rule: when the only non-vault purpose is `ubi.ClaimUBI`, require `out_ultra == 0`.
+- Timing: the agent runner uses `prc37.in_ubi_window` / `cycle_start` to submit once per cycle. Double claims fail on chain (`verify_no_prior_claim`).
+
+**Owner-signed only (never delegated):** any change to where UBI pays out. That needs a new validator change and Ryan's signature. `FundPool` and `CloseCycle` (treasury and governance). Changing the bioregion that makes the pNFT eligible.
+
+**Review finding (unverified, needs compile + test):** `verify_no_prior_claim`, `verify_claim_record`, and `verify_pool_datum_updated` each run `expect claim: UbiClaimDatum = data` (or `UbiPoolDatum`) inside `list.any` over **all** reference inputs or outputs. The claim tx must carry a `PnftDatum` reference input and both a pool output and a claim-record output. If a datum of another shape is visited first, the `expect` fails the whole tx. As written, `ClaimUBI` may be unsatisfiable or order-dependent. This must be fixed with a tolerant decode (`if data is UbiClaimDatum`, or a typed tag) and tested before UBI delegation means anything. Same pattern appears in `bioregion.ak` (`verify_residency_datum`, `verify_residency_record`) and `land_rights.ak` (`validate_grant_access`).
+
+### 1.7 Bioregion identity & local access under delegation
+
+**Real on-chain rules today:**
+- `RegisterResidency` (`bioregion.ak`, `validate_register_residency`): the comment says "pNFT must be Standard level", **but the code does not check level.** It checks only `owner_signed && datum_updated && record_created`. On paper a Basic owner could register residency. This is a gap. Recommend adding `can_transact(level)` (or `level_weight >= Standard`) before any residency work. Not fixed here.
+- `RegisterResidency` does **not** write `PnftDatum.bioregion`. UBI eligibility reads `PnftDatum.bioregion`. So registering residency alone does not make anyone UBI-eligible. Setting `PnftDatum.bioregion` happens through pNFT upgrade paths, which are owner-signed. Flag for Ryan: these two records need one source of truth.
+- `TransferResidency`: pNFT must currently be resident here, owner signs.
+- `CreateBioregion` (beacon mint): founders need `Verified`+.
+- `UpdateHealth`: needs a `Steward` pNFT from this bioregion to sign.
+- Land: `RegisterLand` needs `can_steward_land` (Verified+). Subsurface/water rights need Verified+. Other rights need `level != Basic`.
+
+**Routine, delegable (under caps + allowlist):**
+
+| Action | Validator / redeemer | Bound |
+|--------|---------------------|-------|
+| Engagement / attestation record (e.g., `TagEvent`, `Task`, `Run`) for Ryan's own pNFT | `records.PostRecord` | No vault value out beyond fee. Needs the `records.ak` auth fix in 1.5. |
+| Pay a posted land `access_fee` to enter a parcel that already allows the level | `land_rights` access path | `per_tx` + window ULTRA cap. Payee is the land datum's steward, not chosen by the delegate. |
+| Log extraction under an **existing** owner-held permit | `commons.RecordExtraction` | Quantity bounded by the permit's own `quantity_limit`. |
+| Read bioregion / pNFT state | Off-chain (Koios / Blockfrost) | No tx. |
+
+**Owner-signed only (Ryan's signature, never `authorized`):**
+- `bioregion.RegisterResidency`, `bioregion.TransferResidency` (residency and migration).
+- `bioregion.UpdateHealth`, `UpdateMetadata`, `CreateBioregion` (stewardship and governance).
+- `governance.CreateProposal`, `governance.Vote`, `Execute`, `Close`.
+- `land_rights.TransferRight`, `TransferStewardship`, `LeaseRight`, `GrantAccess`, `RevokeAccess`, `UpdateAccess`, `RegisterLand`, `RegisterTraditionalClaim`.
+- `commons.IssuePermit`, `AssignOperator`, `AddWorker`, `RemoveWorker`, `Decommission`.
+- `pnft.UpgradeStandard`, `UpgradeVerified`, `UpgradeSteward`, `MintBasic`, `MintWard`, `TransferGuardianship`, `Burn`.
+- Any UBI payout redirection.
+- `delegation_policy.UpdatePolicy`, `Revoke`, `Open`, `Close`.
+
+These are enforced twice: the target validators never call `authorized`, and the delegation allowlist should never list them. A bad allowlist cannot open them because the target still demands the owner key.
+
+### 1.8 Routine vs owner-signed: work_auction
+
+| Step | Redeemer (constructor) | Delegated preprod hot key? | Notes |
+|------|------------------------|----------------------------|-------|
+| post_job | `CreateRequest` (0) | Yes, under cap | Owner pNFT must pass `can_transact`. |
+| update/cancel | `UpdateRequest` (2) / `CancelRequest` (1) | Yes / Yes | Budget increase counts against cap. |
+| bid | `SubmitBid` (3) | Yes (worker side) | Worker's own vault. Bidder `can_transact`. |
+| withdraw bid | `WithdrawBid` (4) | Yes | |
+| accept_bid (funds escrow) | `AcceptBid` (5) | Yes **only if** escrow amount ≤ `per_tx_ultra` and window cap | Escrow funding comes out of the vault, so the cap applies directly. |
+| reject bid | `RejectBid` (6) | Yes | |
+| start | `StartWork` (7) | Yes (worker) | |
+| submit_work | `SubmitWork` (8) | Yes (worker) | Evidence hash must be real. No invented hashes. |
+| verify | `VerifyWork` (9) | **Owner only** for now | Judgment call with attestations. |
+| release_payment | `ReleasePayment` (10) | Owner only above cap. Auto-release path already exists. | Recommend owner-only on preprod until hashes exist. |
+| refund / dispute | `RequestRefund` (11), `InitiateDispute` (12), `ResolveDispute` (13) | **Owner only** | |
+
+Constructor indices follow declaration order in `WorkAuctionRedeemer` and match `scripts/work-auction-chain.mjs` (`CreateRequest` = 0, `SubmitBid` = 3, `AcceptBid` = 5, `StartWork` = 7, `SubmitWork` = 8, `ReleasePayment` = 10). Others are NOT verified against compiled `plutus.json`.
+
+### 1.9 Threat model & failure modes
+
+| Threat | Bound |
+|--------|-------|
+| Agent hot key stolen | At most `per_tx` and `window` caps, only on allowlisted (script, constructor) pairs, only until `valid_until`. Ryan revokes in one tx. Max loss = vault balance, which Ryan sizes. |
+| Delegate redirects UBI | Impossible by design. `ubi.ak` pays only `VerificationKey(pnft_data.owner)`. |
+| Delegate mutates identity / residency / votes | Targets never call `authorized`. Owner key required. |
+| Forged policy datum at the script address | Ignored without the state token. Token mint needs the owner signature. |
+| Datum tampering on continuing output | Record-update equality on all frozen fields (1.4 step 8). |
+| Time spoofing (stretching the window or expiry) | Finite bounds only. Width ≤ `max_validity_ms`. `upper ≤ valid_until`. Window resets keyed on `lower`. |
+| UTxO contention | One vault UTxO per pNFT serializes delegated txs. Fine for one agent. Shard as `owner_pnft ++ shard_byte` if needed. |
+| Fee draining | `max_fee_lovelace`, counted in the cap. |
+| Collateral draining | Delegate supplies collateral from its own small preprod UTxO. Set `total_collateral` + collateral return. Loss bounded by that UTxO. |
+| Downgraded / burned owner pNFT | Re-checked every use (reference input + `can_transact`). |
+| Hot key on the standing Grok bot | **Not allowed.** `docs/RED_TEAM.md`: the standing protocol bot stays keyless. The delegate runs as a separate preprod process with one burner key. |
+| Reference-input `expect` crashes (1.6) | Fix before relying on UBI/bioregion delegation. |
+
+---
+
+## Part 2: Thin Portal Signer & `work_auction` / UBI / Bioregion Integration
+
+### 2.1 Contract between builders and the portal
+
+Builders today:
+- `service/src/builder/work-auction.ts` returns `WorkAuctionUnsigned { status: 'UNSIGNED', network: 'preprod', action, unsigned_cbor, datum, redeemer, llm_cannot_sign: true, no_fake_dna: true, no_mainnet: true, submitted_tx_hash: null }` or `WorkAuctionBlocked`.
+- `scripts/work-auction-chain.mjs` `submitOrExport` prints `{ status: 'UNSIGNED', action, cbor }` and only signs under `--submit`.
+- `service/src/mcp/tools.ts` wraps these as unsigned tools.
+- UBI and bioregion: **no chain builder exists.** `scripts/ubi.mjs` / `scripts/bioregion.mjs` are local JSON. New builders are Phase 1b.
+
+Proposed envelope (extends `WorkAuctionUnsigned`, backward compatible):
+
+```json
+{
+  "status": "UNSIGNED",
+  "network": "preprod",
+  "action": "SubmitBid",
+  "unsigned_cbor": "84a4...",
+  "datum": {},
+  "redeemer": {},
+  "envelope_version": 1,
+  "signer_class": "owner | delegate",
+  "expected": {
+    "required_signers": ["<owner vkh>"],
+    "script_inputs": [{ "script_hash": "<work_auction>", "redeemer_constructor": 3 }],
+    "outputs": [{ "address": "addr_test1...", "lovelace": "2000000", "ultra": "0" }],
+    "reference_inputs": ["<pnft utxo>"]
+  },
+  "llm_summary": "free text, never trusted"
+}
+```
+
+**Builder gap (observed, unverified on chain):** `service/src/builder/work-auction.ts` has no `addSigner` / required-signer call. `scripts/work-auction-chain.mjs` does call `requiredSignerHash(...)` once (line ~376). Every target validator checks `tx.extra_signatories`, so a tx without `required_signers` fails on chain. The service builder should set them, and the portal must refuse a tx whose `required_signers` lacks the key the validator expects.
+
+### 2.2 Security rule: the portal decodes the CBOR itself
+
+The portal MUST decode `unsigned_cbor` client-side (CSL, Mesh, Lucid, or Blaze) and render from the decoded body only: inputs, outputs (addresses, lovelace, ULTRA under `token_policy`), mint, fee, validity interval, `required_signers`, collateral, reference inputs, each script hash + redeemer constructor, and decoded inline datums. Then it diffs against `expected`. Any mismatch blocks signing. `llm_summary` is shown last, labeled unverified. This is the "user reviews before signing" step in `docs/LLM_SECURITY_MODEL.md`, done by code instead of trusting an LLM.
+
+### 2.3 Mode A: CIP-30 browser signer (preprod now, mainnet later)
+
+```js
+const api = await window.cardano[walletName].enable();
+if ((await api.getNetworkId()) !== 0) throw new Error('Preprod only. Mainnet is refused until Ryan signs off.');
+const decoded = decodeTx(envelope.unsigned_cbor);    // CSL/Mesh, client-side
+assertMatches(decoded, envelope.expected);           // hard gate
+const witnessSet = await api.signTx(envelope.unsigned_cbor, /* partialSign */ true);
+const signed = assembleTx(envelope.unsigned_cbor, witnessSet);
+const txHash = await api.submitTx(signed);           // or return witness to the caller
+// Record txHash only after it appears on preprod explorer. Never before.
+```
+
+`partialSign: true` because a delegated tx may also carry the delegate witness, and the owner wallet only adds the owner witness. `getNetworkId() === 1` is refused in code until a signed mainnet gate exists.
+
+**Labor loop in the portal:**
+
+| Step | Builder output | Phase 1 signer | Phase 2 signer |
+|------|----------------|----------------|----------------|
+| `post_job` (`CreateRequest`) | `buildWorkAuction` → UNSIGNED | Ryan, portal | Delegate hot key under cap |
+| `bid` (`SubmitBid`) | UNSIGNED | Worker's wallet, portal | Worker's delegate |
+| `accept_bid` (`AcceptBid`, funds escrow) | UNSIGNED | Ryan, portal | Delegate only if ≤ cap, else Ryan |
+| `start` (`StartWork`) | UNSIGNED | Worker | Worker's delegate |
+| `submit_work` (`SubmitWork`) | UNSIGNED | Worker | Worker's delegate |
+| `verify` (`VerifyWork`) | UNSIGNED | Ryan | **Ryan** |
+| `release_payment` (`ReleasePayment`) | UNSIGNED | Ryan | **Ryan** above cap |
+
+The first full run is all-Ryan (Phase 0/1). Delegation comes only after real hashes exist.
+
+**UBI in the portal:**
+- Eligibility panel, read-only from chain: pNFT `level`, `PnftDatum.bioregion`, current cycle and `in_ubi_window` (`prc37`), whether a `UbiClaimDatum` already exists for `(pnft, cycle)`, pool `ubi_pool` / `claims_count`. If `level == Basic` or `bioregion == None`, show **"Not eligible: Basic cannot claim UBI"** with the verbatim rule. No "coming soon" claim button.
+- Claim: builder returns an UNSIGNED `ClaimUBI` envelope. The portal decodes the ULTRA output to `VerificationKey(owner)` and shows that amount, from CBOR. It refuses if any ULTRA goes elsewhere. One click signs with the CIP-30 wallet.
+- Delegated auto-claim toggle (Phase 2): shows the vault's allowlist entry `(ubi, ClaimUBI)`, `max_fee_lovelace`, `valid_until`, and a Revoke button. Turning it on is an owner-signed `UpdatePolicy`.
+
+**Bioregion identity & local access in the portal:**
+- Identity card, read-only: pNFT id, level, `PnftDatum.bioregion`, residency record (if any), and an explicit warning if the two disagree (1.7).
+- Prove membership: present the pNFT UTxO as a reference input in a tx, or sign a CIP-8 `signData` challenge with the owner key for off-chain checks. No new token.
+- Two visual zones:
+  - **Routine local** (neutral styling, delegable): post engagement record, pay posted access fee, log extraction under an existing permit.
+  - **Identity / high value** (red border, owner-only, typed confirmation, never auto-signed): register or transfer residency, governance vote, land/commons rights changes, pNFT upgrades, UBI destination, delegation policy changes.
+- The portal labels the zone from the **decoded redeemer constructor and script hash**, not from the envelope's `action` string.
+
+### 2.4 Mode B: Preprod CLI / hardware signer
+
+For headless or hardware signing without `WALLET_SEED_PHRASE` on any agent box:
+
+1. Agent runs a builder with default unsigned output (`scripts/work-auction.mjs` / `work-auction-chain.mjs` already default to UNSIGNED; `--submit` is opt-in). It writes `tx.unsigned.json` as a `cardano-cli` text envelope (`Unwitnessed Tx ConwayEra`) plus the envelope JSON.
+2. The file moves to Ryan's machine by a signed handoff (git branch or direct copy). Never chat.
+3. Ryan decodes and checks with `cardano-cli conway transaction view --tx-file tx.unsigned.json` and the same `expected` diff tool the portal uses.
+4. Ryan witnesses with a hardware wallet (`cardano-hw-cli transaction witness`) or a cold `cardano-cli conway transaction witness --signing-key-file`, assembles, and submits.
+5. The tx hash is recorded in `docs/TESTNET_STATUS.md` only after it shows on a preprod explorer.
+
+### 2.5 Mode C: Future passkey (WebAuthn / P-256)
+
+**Checked:** Aiken stdlib `v3.0.0` (pinned in `aiken.toml` / `aiken.lock`) `aiken/crypto` exposes `verify_ed25519_signature`, `verify_ecdsa_signature` (secp256k1), and `verify_schnorr_signature` (secp256k1). It has **no secp256r1 / P-256 verifier.** The stdlib `main` branch had none either on 2026-11-29. Whether any Plutus version adds a native secp256r1 builtin is **NOT verified** here. Treat on-chain P-256 as unavailable.
+
+Options:
+
+| Option | How | Pros | Cons |
+|--------|-----|------|------|
+| C1. On-chain P-256 (if a builtin lands) | Datum stores passkey pubkey. Redeemer carries `authenticatorData`, `clientDataJSON`, signature. Validator rebuilds `sha256(authenticatorData ‖ sha256(clientDataJSON))`, checks the challenge equals the tx-intent hash, verifies P-256. | True self-custody with a phone passkey. | No builtin today. Big redeemer (~300-600 bytes). JSON parsing on chain is costly. Challenge must bind to something the script can see. Tx body hash is not visible to scripts, so you bind to an intent (output + nonce). |
+| C2. P-256 in pure Plutus | Big-int EC math in Aiken | No fork needed | Likely exceeds ExUnit budget. Not recommended. |
+| C3. Passkey-gated signer (enclave / MPC) | Passkey unlocks an ed25519 key held in a secure enclave or split by MPC. The enclave signs normal Cardano witnesses. | Works today. Nothing changes on chain. Delegation caps still bound it. | Trust in the enclave/MPC operator. Needs an audit. |
+| C4. Passkey as delegation `owner` approval | Passkey approves `UpdatePolicy`/`Revoke` through C3. Hardware wallet stays the root. | Smallest blast radius. | Two systems. |
+
+**Recommendation:** C4 via C3 first, after Phase 2 delegation is proven on preprod. Hardware wallet stays the root owner key. Revisit C1 only when a native secp256r1 builtin is confirmed in a released Plutus version and Aiken stdlib.
+
+---
+
+## Part 3: Phased Rollout (Preprod → Mainnet) & Review Gates
+
+| Phase | Work | Exit gate |
+|-------|------|-----------|
+| **0** | Fix CI (Aiken install pin vs `compiler = "v1.1.23"`). Add `required_signers` to `service/src/builder/work-auction.ts`. Fix the datum-`expect` pattern in `ubi.ak` / `bioregion.ak` / `land_rights.ak`. Add the level check to `RegisterResidency`. First **manual, Ryan-signed** `work_auction` bid→escrow→pay on preprod with a Ryan-signed Standard pNFT (no fake DNA). | Real preprod tx hashes recorded in `docs/TESTNET_STATUS.md`. CI green. Cross-vendor review on the `ubi`/`bioregion` fixes. |
+| **1a** | Thin portal: CIP-30 + client-side CBOR decoder + `expected` diff, consuming `work-auction.ts` and `work-auction-chain.mjs` output. Preprod hard gate. | Ryan completes one labor loop through the portal. Hashes recorded. |
+| **1b** | UBI + bioregion chain builders (unsigned only): `ClaimUBI`, residency read, `records.PostRecord` engagement. Portal eligibility + identity panels. | One real preprod `ClaimUBI` by a non-Basic pNFT with bioregion set, Ryan-signed, hash recorded. Until then UBI is labeled not live. |
+| **2** | `validators/delegation_policy.ak` + `lib/ultralife/delegation.ak`. `authorized()` wired into `work_auction`, `ubi.ClaimUBI`, `records.PostRecord`, `commons.RecordExtraction`, land access-fee. Owner-only paths untouched. Aiken property tests: caps, window rollover, expiry, revoke, allowlist, UBI redirect attempt, residency attempt by delegate, Basic owner. One capped burner hot key on preprod, separate from the standing Grok bot. | **Cross-vendor review (Claude + Grok) required before merge** (identity + chain + payments). Ryan merges. Red-team pass per `docs/MORNING_PREPROD.md`. |
+| **3** | Passkey R&D (C3/C4), external security audit of delegation + portal. | Audit report. **Explicit Ryan sign-off before any mainnet deploy.** No mainnet before Phases 0–2 have real preprod hashes. |
+
+Standing rules for every phase: honesty block on every PR (Tested / CI / NOT verified). No invented tx, DNA, or evidence hashes. Secrets in env only. Ads stay off.
+
+---
+
+## Appendix: open questions for Ryan (route via UL Chief of Staff)
+
+1. Should Ward pNFTs claim UBI? (`ubi.ak` allows any `level != Basic`.)
+2. Which record is the residency source of truth: `PnftDatum.bioregion` or the `bioregion.ak` residency record?
+3. Default caps for a preprod delegate (suggest: per-tx 50 ULTRA / 10 ADA, window 200 ULTRA / 25 ADA per 24h, `valid_until` 30 days, `max_fee_lovelace` 1 ADA).
+4. Should `ReleasePayment` ever be delegated, or stay owner + auto-release only?
