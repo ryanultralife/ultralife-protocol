@@ -1,7 +1,7 @@
 # Signer + Scoped Delegation Spec (UP-1)
 
 Protocol-native thin signer and validator-enforced scoped delegation for UltraLife Protocol.
-Covers the `work_auction` labor loop, **UBI claiming**, and **bioregion identity / local access**.
+Covers the initial **biometric / 2FA onboarding path (pre-DID)**, the `work_auction` labor loop, **UBI claiming**, and **bioregion identity / local access**.
 
 Requested by Ryan via Cofounder, 2026-11-29. Written against `main` @ `053ecd56` (2026-09-22). Branch: `grok-bot/ul-protocol`.
 
@@ -14,13 +14,14 @@ Requested by Ryan via Cofounder, 2026-11-29. Written against `main` @ `053ecd56`
 | Status | **Architecture spec only.** Not implemented. Not deployed. No new validator exists. |
 | Tested | **No.** |
 | CI | **Not run** for this doc. `main` CI is failing (last 3 runs on `main`, 2026-09-22, all `failure`). `.github/workflows/ci.yml` runs `cargo install aiken --version 1.1.21` while `aiken.toml` pins `compiler = "v1.1.23"`. |
-| NOT verified | Aiken compilation of any type or helper below; Plutus V3 ExUnits and tx size for the delegation path; CIP-30 browser harness; passkey / WebAuthn signature verification; end-to-end preprod bid→escrow→pay tx hashes; any UBI claim or bioregion residency tx on preprod. |
+| NOT verified | Aiken compilation of any type or helper below; WebAuthn passkey registration/login, WebAuthn PRF (`hmac-secret`) support across browsers/authenticators, PRF-derived Ed25519 signing, TOTP 2FA, and any KMS/enclave signer (none built); Plutus V3 ExUnits and tx size for the delegation path; CIP-30 browser harness; passkey / WebAuthn signature verification; end-to-end preprod bid→escrow→pay tx hashes; any UBI claim or bioregion residency tx on preprod. |
 | Labor loop | **NOT live.** No preprod bid-escrow-pay tx hashes. |
 | UBI | **NOT live.** No UBI pool, no claim, no claim tx on preprod. `scripts/ubi.mjs` reads and writes local `deployment.json` only. It builds no chain tx. |
 | Bioregion | **NOT live** as residency or access. `bioregion_policy` is listed as deployed in `docs/TESTNET_STATUS.md`. No bioregion beacon, residency record, or residency tx is documented. `scripts/bioregion.mjs` is local `deployment.json` only. |
 | Identity | Only documented mint is **one Basic pNFT** (`pnft_ml361rj3_dcb6eb37787234c8`, tx `959f5ba6…fe51d`, `docs/TESTNET_STATUS.md`). |
 | Basic | **Cannot transact.** `can_transact(level) = level != Basic` (`lib/ultralife/types.ak`). Basic cannot claim UBI (see Part 1.6). |
 | DNA | No fake DNA. `Standard` is protocol spec, not offered. `build_mint_pnft` is Basic-only. |
+| Onboarding | **Not built.** Biometric/2FA onboarding (0.3) is a portal-session design. It does not fake DNA, set a level, or bypass `can_transact`. No DID layer exists or is required. |
 | Mainnet | **None.** No mainnet deploy without real preprod hashes and Ryan's explicit sign-off. |
 | Signing | Ryan signs merges and every binding or on-chain action. The standing Grok protocol bot stays keyless (`docs/RED_TEAM.md`). |
 
@@ -47,6 +48,60 @@ Ryan clarified on 2026-11-29 that UltraLife Trades is an early operating effort 
 - This spec changes nothing in `ultralife-trades-platform`. No Trades-repo changes, no Trades branding here, no ads.
 - The portal described here is a Protocol surface. Trades may consume its unsigned-CBOR contract later through a signed handoff.
 - Worker ads stay off until real jobs exist.
+
+### 0.3 Initial User Onboarding Path (Now, Pre-DID)
+
+Added 2026-11-29 at Ryan's direction (via Cofounder): *"Start with standard device biometrics (WebAuthn/passkeys) or 2FA to onboard users now, before any future DID layer."*
+
+**Status: spec only.** No portal, passkey registration, 2FA, PRF key derivation, or KMS signer exists in this repo. Nothing below is built or tested.
+
+#### 0.3.1 Day-1 / Phase 1 onboarding
+
+- **Primary:** WebAuthn passkey with the device's own biometric or PIN: Face ID, Touch ID, Windows Hello, or Android biometrics. Registration and login use `navigator.credentials.create()` / `.get()` with `userVerification: "required"`. The biometric never leaves the device. The portal stores only the credential ID and public key.
+- **Fallback 2FA:** a TOTP authenticator app (RFC 6238), with email/SMS OTP only as a last-resort recovery channel. TOTP proves "same person as before." It is a shared secret held by the server, so **it cannot derive or protect a non-custodial signing key on its own** (see 1B-ii).
+- **Zero DID dependency.** No DID method, VC wallet, or DNA oracle is needed to sign up.
+- **Zero browser-extension wallet required to sign up.** A CIP-30 wallet is optional (Path 1A).
+- What onboarding produces: an authenticated **portal account** (`account_id`, passkey credential IDs, optional TOTP enrolment). It is an off-chain session identity. It is **not** a pNFT, not a level, and not proof of personhood.
+
+#### 0.3.2 How biometrics/2FA connects to on-chain signing
+
+The portal session and the Cardano signing key are **separate things**. Biometrics/2FA unlocks the session. Something else must produce an Ed25519 witness, because Cardano L1 verifies Ed25519 key witnesses, and Aiken stdlib v3.0.0 has no P-256 (passkey curve) verifier (Part 2.5).
+
+**Path 1A: non-custodial (power users, and Ryan now).**
+Biometrics/2FA logs into the portal. Transactions are signed by the user's own CIP-30 wallet (Part 2.3) or by `cardano-cli` / a hardware wallet (Part 2.4). The portal never holds a key. **This is the only path for Ryan's owner key and for every owner-only action in 1.7 / 1.8.**
+
+**Path 1B: zero-wallet onboarding (regular users).** Two realistic bridges. Both sign only scoped, low-value, routine actions. High-value and identity-mutating moves stay gated (owner-only list in 1.7, plus a Path 1A signer or an explicit step-up).
+
+| | **1B-i: WebAuthn PRF-derived / client-wrapped Ed25519 key** | **1B-ii: passkey/2FA-gated KMS or enclave signer** |
+|---|---|---|
+| How | At registration, the portal asks the passkey for a PRF output (WebAuthn `prf` extension, CTAP `hmac-secret`) with a fixed salt. HKDF(PRF) produces a 32-byte seed, or a wrapping key that encrypts a randomly generated Ed25519 seed stored as ciphertext server-side. The key is rebuilt **in the browser** after each biometric check and signs locally. | The Ed25519 key lives in a cloud KMS/HSM or a secure enclave (or is split by MPC). The signer releases a witness only after a fresh WebAuthn assertion, or a TOTP for the 2FA-only user, plus a server-side policy check against the decoded CBOR (Part 2.2). |
+| Custody | Non-custodial. The server stores only ciphertext and cannot sign. | **Custodial or co-custodial.** The operator could sign. That must be disclosed in plain words at signup. |
+| Works with TOTP-only users | No. TOTP cannot derive a key. | Yes. This is the only bridge for 2FA-only users. |
+| Recovery | Register 2+ passkeys and wrap the same seed under each one's PRF. Synced passkeys (iCloud Keychain, Google Password Manager) help. Losing every passkey loses the key unless a printed backup or a guardian recovery (`validators/recovery.ak`) is set. | Re-authenticate with a backup passkey, or TOTP plus a recovery code. The operator restores access. That is the custody tradeoff. |
+| Risks | PRF support varies by browser, OS, and authenticator (**NOT verified here**). XSS in the portal can use the key while unlocked. | Operator compromise, insider risk, legal/regulatory exposure for holding user keys. Needs an audit before real value. |
+| Recommended for | Default zero-wallet path where PRF is supported. | Fallback when PRF is unavailable, or for TOTP-only users. Preprod / low value only until audited. |
+
+**Bounding the blast radius in Path 1B.**
+- Whichever bridge is used, its key should be the **`delegate`** in a `DelegationDatum` (Part 1.3) under caps and an allowlist, not the owner of anything valuable, wherever the user also has a 1A owner key.
+- For users with no other key, the 1B key is the pNFT `owner`, and the portal enforces a low per-action limit off-chain until delegation exists.
+- `recovery.ak` has `RotateKey { new_owner }` and guardian/steward recovery redeemers. They are the intended on-chain route to move a pNFT from a 1B key to a hardware or CIP-30 key later without re-minting. **Not tested; not verified on preprod.**
+
+#### 0.3.3 Strict honesty boundary
+
+Onboarding with biometrics/2FA:
+- **Establishes an authenticated portal user.** It can later bind to a `Basic` pNFT through `pnft.MintBasic { owner }`, where `owner` is the 1A wallet key hash or the 1B key hash, and the owner must sign (`validate_mint_basic` checks `extra_signatories`).
+- **Does NOT fake DNA.** Passkey or biometric success is not DNA verification. It never sets `dna_hash` or `level`. `UpgradeStandard` still needs the oracle attestations checked in `pnft.ak` (`verify_oracle_attestations`), and no DNA oracle is live.
+- **Does NOT bypass `can_transact`.** A Basic pNFT still cannot post or bid in `work_auction`, cannot claim UBI (`datum.level != Basic` in `ubi.ak`), and cannot open a delegation vault (Part 1.4), whatever the login method.
+- **Does NOT need a DID layer to ship.**
+- What a newly onboarded Basic user can honestly do on preprod: log in, mint a Basic pNFT, view their identity card, and read protocol state. Transacting waits for a real non-Basic upgrade path.
+
+#### 0.3.4 Future DID layer (Phase 3+), on top of this foundation
+
+A DID / verifiable-credential / DNA-oracle layer adds **claims about** the existing identity. It does not replace it:
+- The **pNFT asset name** stays the stable protocol identifier. The DID document (e.g. a `did:key` or a Cardano-anchored method; choice open) lists the pNFT `owner` key as a `verificationMethod` and the pNFT as a service or alias. No re-onboarding, no re-mint.
+- **Credentials land in existing rails:** `records.ak` `RecordSchema.Credential` for a hashed VC commitment (no plaintext), and `pnft.UpgradeStandard` / `UpgradeVerified` for level changes with oracle signatures. Delegation vaults keep working because they bind to `owner_pnft` + `owner`, not to a DID.
+- **Passkeys and portal accounts carry over.** The same account gains a DID. The same keys sign. Key moves go through `recovery.ak` `RotateKey`, so `DelegationDatum.owner` is updated by an owner-signed `UpdatePolicy` in the same flow.
+- Nothing in Phase 1 depends on which DID method is picked later.
 
 ---
 
@@ -349,6 +404,10 @@ Proposed envelope (extends `WorkAuctionUnsigned`, backward compatible):
 
 The portal MUST decode `unsigned_cbor` client-side (CSL, Mesh, Lucid, or Blaze) and render from the decoded body only: inputs, outputs (addresses, lovelace, ULTRA under `token_policy`), mint, fee, validity interval, `required_signers`, collateral, reference inputs, each script hash + redeemer constructor, and decoded inline datums. Then it diffs against `expected`. Any mismatch blocks signing. `llm_summary` is shown last, labeled unverified. This is the "user reviews before signing" step in `docs/LLM_SECURITY_MODEL.md`, done by code instead of trusting an LLM.
 
+### 2.2a Portal login (aligned with 0.3)
+
+Every mode starts with portal login by passkey (device biometric) or TOTP 2FA (0.3.1). Login gates the session only. Then signing goes through Mode A/B (Path 1A, non-custodial) or a Path 1B bridge (0.3.2: PRF-derived client key or gated KMS/enclave signer), limited to routine allowlisted actions. Owner-only actions (1.7) always need a Path 1A signer. A Path 1B signer passes through the same client-side CBOR decode and `expected` diff (2.2) before it signs.
+
 ### 2.3 Mode A: CIP-30 browser signer (preprod now, mainnet later)
 
 ```js
@@ -401,7 +460,9 @@ For headless or hardware signing without `WALLET_SEED_PHRASE` on any agent box:
 4. Ryan witnesses with a hardware wallet (`cardano-hw-cli transaction witness`) or a cold `cardano-cli conway transaction witness --signing-key-file`, assembles, and submits.
 5. The tx hash is recorded in `docs/TESTNET_STATUS.md` only after it shows on a preprod explorer.
 
-### 2.5 Mode C: Future passkey (WebAuthn / P-256)
+### 2.5 Mode C: Passkey as the on-chain signer (future)
+
+Passkeys are used **now** for login (0.3.1), and through the 0.3.2 Path 1B bridges for routine signing. This section covers the later step of making a passkey itself the authority that Cardano or a validator checks.
 
 **Checked:** Aiken stdlib `v3.0.0` (pinned in `aiken.toml` / `aiken.lock`) `aiken/crypto` exposes `verify_ed25519_signature`, `verify_ecdsa_signature` (secp256k1), and `verify_schnorr_signature` (secp256k1). It has **no secp256r1 / P-256 verifier.** The stdlib `main` branch had none either on 2026-11-29. Whether any Plutus version adds a native secp256r1 builtin is **NOT verified** here. Treat on-chain P-256 as unavailable.
 
@@ -414,7 +475,7 @@ Options:
 | C3. Passkey-gated signer (enclave / MPC) | Passkey unlocks an ed25519 key held in a secure enclave or split by MPC. The enclave signs normal Cardano witnesses. | Works today. Nothing changes on chain. Delegation caps still bound it. | Trust in the enclave/MPC operator. Needs an audit. |
 | C4. Passkey as delegation `owner` approval | Passkey approves `UpdatePolicy`/`Revoke` through C3. Hardware wallet stays the root. | Smallest blast radius. | Two systems. |
 
-**Recommendation:** C4 via C3 first, after Phase 2 delegation is proven on preprod. Hardware wallet stays the root owner key. Revisit C1 only when a native secp256r1 builtin is confirmed in a released Plutus version and Aiken stdlib.
+**Recommendation:** C3 is the same thing as the 0.3.2 Path 1B-ii bridge. For on-chain authority, use C4 via C3 after Phase 2 delegation is proven on preprod. Hardware wallet stays the root owner key. Revisit C1 only when a native secp256r1 builtin is confirmed in a released Plutus version and Aiken stdlib.
 
 ---
 
@@ -423,10 +484,11 @@ Options:
 | Phase | Work | Exit gate |
 |-------|------|-----------|
 | **0** | Fix CI (Aiken install pin vs `compiler = "v1.1.23"`). Add `required_signers` to `service/src/builder/work-auction.ts`. Fix the datum-`expect` pattern in `ubi.ak` / `bioregion.ak` / `land_rights.ak`. Add the level check to `RegisterResidency`. First **manual, Ryan-signed** `work_auction` bid→escrow→pay on preprod with a Ryan-signed Standard pNFT (no fake DNA). | Real preprod tx hashes recorded in `docs/TESTNET_STATUS.md`. CI green. Cross-vendor review on the `ubi`/`bioregion` fixes. |
-| **1a** | Thin portal: CIP-30 + client-side CBOR decoder + `expected` diff, consuming `work-auction.ts` and `work-auction-chain.mjs` output. Preprod hard gate. | Ryan completes one labor loop through the portal. Hashes recorded. |
+| **1a** | Thin portal: **passkey (device biometric) / TOTP 2FA login (0.3.1)**, CIP-30 + client-side CBOR decoder + `expected` diff (Path 1A), consuming `work-auction.ts` and `work-auction-chain.mjs` output. Preprod hard gate. Optional Basic pNFT mint for new accounts (no DNA, no level change). | Ryan completes one labor loop through the portal via Path 1A. Hashes recorded. A new user can sign up with a passkey and no wallet extension. |
+| **1c** | Path 1B zero-wallet bridge on preprod: PRF-derived client key first, gated KMS/enclave signer as fallback, with custody disclosure, backup passkey, and recovery codes. Low-value routine actions only. | Bridge reviewed cross-vendor (identity + keys). Custody wording signed by Ryan (public copy). |
 | **1b** | UBI + bioregion chain builders (unsigned only): `ClaimUBI`, residency read, `records.PostRecord` engagement. Portal eligibility + identity panels. | One real preprod `ClaimUBI` by a non-Basic pNFT with bioregion set, Ryan-signed, hash recorded. Until then UBI is labeled not live. |
 | **2** | `validators/delegation_policy.ak` + `lib/ultralife/delegation.ak`. `authorized()` wired into `work_auction`, `ubi.ClaimUBI`, `records.PostRecord`, `commons.RecordExtraction`, land access-fee. Owner-only paths untouched. Aiken property tests: caps, window rollover, expiry, revoke, allowlist, UBI redirect attempt, residency attempt by delegate, Basic owner. One capped burner hot key on preprod, separate from the standing Grok bot. | **Cross-vendor review (Claude + Grok) required before merge** (identity + chain + payments). Ryan merges. Red-team pass per `docs/MORNING_PREPROD.md`. |
-| **3** | Passkey R&D (C3/C4), external security audit of delegation + portal. | Audit report. **Explicit Ryan sign-off before any mainnet deploy.** No mainnet before Phases 0–2 have real preprod hashes. |
+| **3** | DID / VC / DNA-oracle layer on top of 0.3 accounts and existing pNFTs (0.3.4), no re-onboarding. On-chain passkey authority R&D (C1/C4). External security audit of delegation, portal, and any Path 1B signer. | Audit report. **Explicit Ryan sign-off before any mainnet deploy.** No mainnet before Phases 0–2 have real preprod hashes. |
 
 Standing rules for every phase: honesty block on every PR (Tested / CI / NOT verified). No invented tx, DNA, or evidence hashes. Secrets in env only. Ads stay off.
 
