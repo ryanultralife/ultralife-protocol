@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="UL — UltraLife Protocol">
+  <rect width="512" height="512" fill="#09090B" />
+  <rect x="16" y="16" width="480" height="480" rx="88" fill="none" stroke="#18181B" stroke-width="4" />
+  <g fill="#F4F4F5">
+    <path d="M 116 112 H 168 V 330 A 20 20 0 0 0 208 330 V 112 H 260 V 332 A 72 72 0 0 1 116 332 Z" />
+    <path d="M 286 112 H 338 V 350 H 396 V 400 H 286 Z" />
+  </g>
+</svg>
