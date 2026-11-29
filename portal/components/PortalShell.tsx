@@ -1674,23 +1674,81 @@ function LandingHub({ onNavigate, protocolApiUrl, setProtocolApiUrl }: { onNavig
   );
 }
 
+const BASIC_BIOREGION_BLURBS: Record<string, string> = {
+  sierra_nevada: 'California and Nevada mountains, forests, and rivers',
+  pacific_northwest: 'Oregon, Washington, and Cascadia coastal forests',
+  great_lakes: 'The freshwater basin of Michigan, Wisconsin, Minnesota, and Ontario',
+  gulf_coast: 'Texas to Florida coasts, bayous, and wetlands',
+  sonoran_desert: 'Arizona, California, and Sonora desert country'
+};
+
+function SignupModeToggle({
+  mode,
+  onChange
+}: {
+  mode: 'basic' | 'technical';
+  onChange: (mode: 'basic' | 'technical') => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Sign-up mode"
+      className="inline-flex rounded-lg border border-zinc-800 bg-zinc-950 p-1"
+    >
+      {([
+        { id: 'basic', label: 'Basic' },
+        { id: 'technical', label: 'Technical' }
+      ] as const).map((item) => {
+        const active = mode === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(item.id)}
+            className={`rounded-md px-4 py-1.5 text-xs font-semibold uppercase tracking-wide transition ${
+              active
+                ? 'bg-zinc-100 text-zinc-950'
+                : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'
+            }`}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * ============================================================================
- * PAGE 2: INITIAL ONBOARDING — WEBAUTHN PASSKEY + RFC 6238 TOTP 2FA (`/onboard`)
+ * PAGE 2: INITIAL ONBOARDING — BASIC SIGN-UP (DEFAULT) + TECHNICAL WEBAUTHN / TOTP (`/onboard`)
  * ============================================================================
  */
 function OnboardingSurface({
   onboardingState,
   setOnboardingState,
   selectedBioregionId,
+  setSelectedBioregionId,
   onNavigate
 }: {
   onboardingState: OnboardingState;
   setOnboardingState: React.Dispatch<React.SetStateAction<OnboardingState>>;
   selectedBioregionId: string;
+  setSelectedBioregionId: React.Dispatch<React.SetStateAction<string>>;
   onNavigate: (view: PortalView, receiptQuery?: string) => void;
 }) {
-  const [handleInput, setHandleInput] = useState(onboardingState.handle || 'resident-sierra');
+  const [signupMode, setSignupMode] = useState<'basic' | 'technical'>('basic');
+  const [basicStep, setBasicStep] = useState<1 | 2 | 3>(
+    onboardingState.passkeyRegistered || onboardingState.totpVerified ? 3 : 1
+  );
+  const [showBasicTotp, setShowBasicTotp] = useState(false);
+  const [handleInput, setHandleInput] = useState(
+    onboardingState.handle && onboardingState.handle !== 'resident-sierra'
+      ? onboardingState.handle
+      : ''
+  );
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyMessage, setPasskeyMessage] = useState('');
   const [totpInput, setTotpInput] = useState('');
@@ -1698,6 +1756,18 @@ function OnboardingSurface({
   const [secondsRemaining, setSecondsRemaining] = useState(30 - (Math.floor(Date.now() / 1000) % 30));
   const [liveReferenceCode, setLiveReferenceCode] = useState('');
   const [showTestCodeHint, setShowTestCodeHint] = useState(false);
+
+  const selectedRegion =
+    INITIAL_BIOREGIONS.find((b) => b.id === selectedBioregionId) || INITIAL_BIOREGIONS[0];
+  const displayName = (handleInput || onboardingState.handle || '').trim();
+  const canContinueBasicStep1 = displayName.length >= 1 && Boolean(selectedBioregionId);
+  const basicSecured = Boolean(
+    onboardingState.passkeyRegistered || onboardingState.totpVerified
+  );
+  const usedWebCryptoFallback = Boolean(
+    onboardingState.passkeyMode &&
+      String(onboardingState.passkeyMode).includes('WebCrypto')
+  );
 
   // Initialize a real 160-bit Base32 TOTP secret if not yet generated
   useEffect(() => {
@@ -1731,6 +1801,21 @@ function OnboardingSurface({
       clearInterval(interval);
     };
   }, [onboardingState.totpSecret]);
+
+  useEffect(() => {
+    if (
+      signupMode === 'basic' &&
+      basicStep === 2 &&
+      (onboardingState.passkeyRegistered || onboardingState.totpVerified)
+    ) {
+      setBasicStep(3);
+    }
+  }, [
+    signupMode,
+    basicStep,
+    onboardingState.passkeyRegistered,
+    onboardingState.totpVerified
+  ]);
 
   const regenerateTotpSecret = useCallback(() => {
     const randomBytes = new Uint8Array(20);
@@ -1944,40 +2029,343 @@ function OnboardingSurface({
     [onboardingState.credentialId, onboardingState.totpVerified, selectedBioregionId]
   );
 
+  const saveBasicProfile = useCallback(() => {
+    const cleanHandle = displayName.slice(0, 48);
+    if (!cleanHandle) return;
+    setOnboardingState((prev) => ({ ...prev, handle: cleanHandle }));
+    setBasicStep(2);
+  }, [displayName, setOnboardingState]);
+
+  const basicStepCopy: { n: 1 | 2 | 3; label: string }[] = [
+    { n: 1, label: 'Name & place' },
+    { n: 2, label: 'Secure device' },
+    { n: 3, label: "You're in" }
+  ];
+
   return (
     <div className="space-y-8">
-      {/* HEADER */}
       <section className="border-b border-zinc-800 pb-6">
-        <div className="flex flex-wrap items-center gap-2 font-mono text-xs uppercase text-zinc-400">
-          <span className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-zinc-200">
-            /onboard · Device Entry Path
-          </span>
-          <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
-            WebAuthn Passkey + RFC 6238 TOTP 2FA
-          </span>
-          <span className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-zinc-400">
-            Zero Seed Phrases · Ownerless DID
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SignupModeToggle mode={signupMode} onChange={setSignupMode} />
+          <div className="flex flex-wrap items-center gap-2 font-mono text-xs uppercase text-zinc-400">
+            <span className="rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-amber-300">
+              Preprod
+            </span>
+            <span className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-zinc-400">
+              Partial · Not Mainnet
+            </span>
+          </div>
         </div>
 
-        <h1
-          className="mt-4 text-2xl font-black uppercase tracking-tight text-zinc-100 sm:text-3xl"
-          style={{ fontStretch: 'condensed' }}
-        >
-          Initial Onboarding: Biometrics &amp; 2FA
-        </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-zinc-400">
-          Practical entry today uses standard hardware biometrics (
-          <strong className="text-zinc-200">WebAuthn / Passkeys</strong>) plus{' '}
-          <strong className="text-zinc-200">TOTP 2FA</strong> to anchor your local session
-          without seed phrases. On-chain <code className="text-zinc-300">Basic</code> pNFT
-          minting is unsigned CBOR on Preprod; future privacy-preserving DNA hash upgrades (
-          <code className="text-zinc-300">Standard</code> /{' '}
-          <code className="text-zinc-300">Verified</code>) remain spec-only and never use admin
-          or steward keys.
-        </p>
+        {signupMode === 'basic' ? (
+          <>
+            <h1
+              className="mt-5 text-2xl font-black uppercase tracking-tight text-zinc-100 sm:text-3xl"
+              style={{ fontStretch: 'condensed' }}
+            >
+              Create your UltraLife profile
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
+              Three short steps. No seed phrases, no crypto jargon. This is a local
+              Preprod (testnet) profile on this device — nothing is minted on mainnet
+              from this page.
+            </p>
+          </>
+        ) : (
+          <>
+            <div className="mt-5 flex flex-wrap items-center gap-2 font-mono text-xs uppercase text-zinc-400">
+              <span className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-zinc-200">
+                /onboard · Device Entry Path
+              </span>
+              <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
+                WebAuthn Passkey + RFC 6238 TOTP 2FA
+              </span>
+              <span className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-zinc-400">
+                Zero Seed Phrases · Ownerless DID
+              </span>
+            </div>
+            <h1
+              className="mt-4 text-2xl font-black uppercase tracking-tight text-zinc-100 sm:text-3xl"
+              style={{ fontStretch: 'condensed' }}
+            >
+              Initial Onboarding: Biometrics &amp; 2FA
+            </h1>
+            <p className="mt-2 max-w-3xl text-sm leading-relaxed text-zinc-400">
+              Practical entry today uses standard hardware biometrics (
+              <strong className="text-zinc-200">WebAuthn / Passkeys</strong>) plus{' '}
+              <strong className="text-zinc-200">TOTP 2FA</strong> to anchor your local session
+              without seed phrases. On-chain <code className="text-zinc-300">Basic</code> pNFT
+              minting is unsigned CBOR on Preprod; future privacy-preserving DNA hash upgrades (
+              <code className="text-zinc-300">Standard</code> /{' '}
+              <code className="text-zinc-300">Verified</code>) remain spec-only and never use admin
+              or steward keys.
+            </p>
+          </>
+        )}
       </section>
 
+      {signupMode === 'basic' && (
+        <div className="space-y-6">
+          <ol className="flex flex-wrap gap-2">
+            {basicStepCopy.map((step) => {
+              const active = basicStep === step.n;
+              const done = basicStep > step.n;
+              return (
+                <li key={step.n}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (step.n < basicStep || (step.n === 3 && basicSecured)) {
+                        setBasicStep(step.n);
+                      }
+                    }}
+                    className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition ${
+                      active
+                        ? 'border-zinc-100 bg-zinc-100 font-semibold text-zinc-950'
+                        : done
+                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-500'
+                    }`}
+                  >
+                    <span className="font-mono">{step.n}</span>
+                    <span>{step.label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+
+          {basicStep === 1 && (
+            <section className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-5 sm:p-6 space-y-6">
+              <div>
+                <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-100">
+                  1. Your name and place
+                </h2>
+                <p className="mt-1 text-sm text-zinc-400">
+                  Choose a display name and the bioregion you live in. This stays on this
+                  device for now and is never sent as personal data on-chain from this form.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <label htmlFor="basic-handle" className="block text-xs font-medium text-zinc-300">
+                  Display name or handle
+                </label>
+                <input
+                  id="basic-handle"
+                  type="text"
+                  value={handleInput}
+                  onChange={(e) => setHandleInput(e.target.value)}
+                  placeholder="Your name"
+                  maxLength={48}
+                  autoComplete="nickname"
+                  className="w-full max-w-md rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-400 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-3">
+                <div className="text-xs font-medium text-zinc-300">Your bioregion</div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {INITIAL_BIOREGIONS.map((region) => {
+                    const selected = region.id === selectedBioregionId;
+                    return (
+                      <button
+                        key={region.id}
+                        type="button"
+                        onClick={() => setSelectedBioregionId(region.id)}
+                        className={`rounded-lg border p-3 text-left transition ${
+                          selected
+                            ? 'border-zinc-100 bg-zinc-100 text-zinc-950'
+                            : 'border-zinc-800 bg-zinc-950 text-zinc-200 hover:border-zinc-600'
+                        }`}
+                      >
+                        <div className="text-sm font-semibold">{region.name}</div>
+                        <div
+                          className={`mt-1 text-xs leading-relaxed ${
+                            selected ? 'text-zinc-600' : 'text-zinc-500'
+                          }`}
+                        >
+                          {BASIC_BIOREGION_BLURBS[region.id] || region.areaLabel}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={!canContinueBasicStep1}
+                onClick={saveBasicProfile}
+                className="inline-flex items-center gap-2 rounded-md bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span>Continue</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </section>
+          )}
+
+          {basicStep === 2 && (
+            <section className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-5 sm:p-6 space-y-5">
+              <div>
+                <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-100">
+                  2. Secure this device
+                </h2>
+                <p className="mt-1 text-sm text-zinc-400">
+                  Use Face ID, Touch ID, or Windows Hello to lock your preprod profile to
+                  this device. One tap is enough — no passwords or recovery phrases.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={passkeyBusy}
+                onClick={handleRegisterPasskey}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-zinc-100 px-4 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50 sm:w-auto"
+              >
+                <Fingerprint className="h-4 w-4" />
+                <span>
+                  {passkeyBusy
+                    ? 'Waiting for your device…'
+                    : 'Secure with Face ID / Touch ID / Windows Hello'}
+                </span>
+              </button>
+
+              {passkeyMessage && signupMode === 'basic' && !basicSecured && (
+                <p className="rounded border border-zinc-800 bg-zinc-950/70 p-3 text-xs leading-relaxed text-zinc-300">
+                  {usedWebCryptoFallback
+                    ? 'This browser could not open Face ID or Touch ID, so we secured this session on this device instead. On your phone or computer, the device prompt opens directly.'
+                    : passkeyMessage}
+                </p>
+              )}
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowBasicTotp((open) => !open)}
+                  className="text-sm text-zinc-400 underline decoration-zinc-600 underline-offset-4 hover:text-zinc-200"
+                >
+                  {showBasicTotp
+                    ? 'Hide authenticator app option'
+                    : 'Prefer an authenticator app instead?'}
+                </button>
+              </div>
+
+              {showBasicTotp && (
+                <div className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-950 p-4">
+                  <div className="flex items-center gap-2 text-sm font-medium text-zinc-200">
+                    <KeyRound className="h-4 w-4" />
+                    <span>Add this key to your authenticator app, then enter the 6-digit code.</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 rounded border border-zinc-800 bg-zinc-900 px-2.5 py-2 font-mono text-xs text-zinc-200">
+                    <span className="break-all">{onboardingState.totpSecret}</span>
+                    <CopyButton value={onboardingState.totpSecret || ''} label="Copy key" />
+                    <CopyButton value={otpauthUri} label="Copy setup link" />
+                  </div>
+                  <form onSubmit={handleVerifyTotp} className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={totpInput}
+                      onChange={(e) => setTotpInput(e.target.value)}
+                      placeholder="6-digit code"
+                      className="flex-1 rounded border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm tracking-widest text-zinc-100 focus:border-zinc-400 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-md bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-white"
+                    >
+                      Confirm code
+                    </button>
+                  </form>
+                  {totpVerifyStatus === 'invalid' && (
+                    <p className="text-xs text-red-300">That code did not match. Try the latest one from your app.</p>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setBasicStep(1)}
+                className="text-xs text-zinc-500 hover:text-zinc-300"
+              >
+                ← Back to name and place
+              </button>
+            </section>
+          )}
+
+          {basicStep === 3 && (
+            <section className="rounded-lg border border-emerald-500/30 bg-emerald-950/10 p-5 sm:p-6 space-y-5">
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-300" />
+                <div>
+                  <h2 className="text-lg font-bold uppercase tracking-tight text-zinc-100" style={{ fontStretch: 'condensed' }}>
+                    Your preprod profile is ready
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+                    Welcome, <strong className="text-zinc-100">{displayName || 'friend'}</strong>.
+                    You are set up locally as a resident of{' '}
+                    <strong className="text-zinc-100">{selectedRegion?.name}</strong>.
+                    This lives on this device for Cardano Preprod (testnet) only — no mainnet
+                    identity has been minted, and nothing here is live on the public chain yet.
+                  </p>
+                  {usedWebCryptoFallback && (
+                    <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                      Face ID / Touch ID was not available in this browser session, so a
+                      device-only key was used instead. You can re-secure with biometrics anytime
+                      from the Technical view.
+                    </p>
+                  )}
+                  {onboardingState.totpVerified && !onboardingState.passkeyRegistered && (
+                    <p className="mt-2 text-xs text-zinc-400">
+                      Your profile is protected with an authenticator app code on this device.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('bioregion')}
+                  className="inline-flex items-center gap-2 rounded-md bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white"
+                >
+                  <Globe2 className="h-4 w-4" />
+                  <span>Explore {selectedRegion?.name || 'your bioregion'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('ubi')}
+                  className="inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-100 hover:border-zinc-500"
+                >
+                  <Coins className="h-4 w-4 text-zinc-300" />
+                  <span>Check UBI eligibility</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSignupMode('technical')}
+                  className="inline-flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-sm font-medium text-zinc-300 hover:border-zinc-600 hover:text-zinc-100"
+                >
+                  <Terminal className="h-4 w-4" />
+                  <span>Switch to Technical view</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setBasicStep(1)}
+                className="text-xs text-zinc-500 hover:text-zinc-300"
+              >
+                Edit name or bioregion
+              </button>
+            </section>
+          )}
+        </div>
+      )}
+
+      {signupMode === 'technical' && (
+        <>
       {/* STEP 1 & STEP 2 GRID */}
       <div className="grid gap-6 lg:grid-cols-2">
         {/* WEBAUTHN PASSKEY CARD */}
@@ -2222,6 +2610,8 @@ function OnboardingSurface({
           </pre>
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }
@@ -2234,6 +2624,7 @@ function OnboardingSurface({
  * - Scoped Delegation Policy & Stake Pool Builder (matching `stake_pool.ak`)
  * ============================================================================
  */
+
 const PREFERRED_CIP30_WALLETS = [
   { key: 'eternl', label: 'Eternl' },
   { key: 'lace', label: 'Lace' },
@@ -4646,7 +5037,7 @@ export default function PortalShell({
     INITIAL_BIOREGIONS[0]?.id || 'sierra_nevada'
   );
   const [onboardingState, setOnboardingState] = useState<OnboardingState>({
-    handle: 'resident-sierra'
+    handle: ''
   });
 
   useEffect(() => {
@@ -4710,6 +5101,7 @@ export default function PortalShell({
             onboardingState={onboardingState}
             setOnboardingState={setOnboardingState}
             selectedBioregionId={selectedBioregionId}
+            setSelectedBioregionId={setSelectedBioregionId}
             onNavigate={handleNavigate}
           />
         );
