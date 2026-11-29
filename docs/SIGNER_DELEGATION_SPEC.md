@@ -5,6 +5,8 @@ Covers the initial **biometric / 2FA onboarding path (pre-DID)**, the `work_auct
 
 Requested by Ryan via Cofounder, 2026-11-29. Written against `main` @ `053ecd56` (2026-09-22). Branch: `grok-bot/ul-protocol`.
 
+**Core principle (Ryan, 2026-11-29): UltraLife Protocol is innate and self-running.** It has zero founder/admin keys, zero protocol-wide owner keys, zero governance committee, and zero steward-gated protocol privileges. In this spec, **"owner" always means one individual user's own pNFT / vault key acting on that user's own assets.** It never means a protocol-wide key. See 0.0.
+
 ---
 
 ## Honesty & Verification Status
@@ -22,12 +24,37 @@ Requested by Ryan via Cofounder, 2026-11-29. Written against `main` @ `053ecd56`
 | Basic | **Cannot transact.** `can_transact(level) = level != Basic` (`lib/ultralife/types.ak`). Basic cannot claim UBI (see Part 1.6). |
 | DNA | No fake DNA. `Standard` is protocol spec, not offered. `build_mint_pnft` is Basic-only. |
 | Onboarding | **Not built.** Biometric/2FA onboarding (0.3) is a portal-session design. It does not fake DNA, set a level, or bypass `can_transact`. No DID layer exists or is required. |
-| Mainnet | **None.** No mainnet deploy without real preprod hashes and Ryan's explicit sign-off. |
-| Signing | Ryan signs merges and every binding or on-chain action. The standing Grok protocol bot stays keyless (`docs/RED_TEAM.md`). |
+| Mainnet | **None.** No mainnet deploy without real preprod hashes, removal of the legacy admin/committee/steward/oracle hooks listed in 1.10, and Ryan's sign-off on the repo merge and one-time deployment tx (an operational gate only; see 0.0). |
+| Admin keys | **Target: none.** **Today: the repo still has them.** `genesis.ak` founder keys, `pnft.ak` fixed DNA-oracle key set, `treasury.ak` multisig + governance emergency withdraw, `governance.ak` level-weighted proposals and votes, steward gates in `bioregion.ak` / `oracle_bioregion.ak` / `stake_pool.ak` / `recovery.ak`, a governance-only `ResolveDispute` in `work_auction.ak`, an `admin` field in the `ultralife_validator.ak` fee pool, and more. Full list in 1.10. These are legacy gaps, not the target. |
+| Signing | Each user's own pNFT/vault key signs that user's own on-chain actions. Ryan signs GitHub merges and, before launch, the deployment txs. **That gives him zero ongoing on-chain admin or founder authority** once immutable validators are deployed. On preprod tests Ryan signs as an ordinary user with his own pNFT. The standing Grok protocol bot stays keyless (`docs/RED_TEAM.md`). |
 
 ---
 
 ## 0. Scope & Architectural Boundary
+
+### 0.0 Core principle: innate, self-running, no admin keys
+
+Ryan, 2026-11-29 (via Cofounder): he does **not** want to own UltraLife. The protocol must run on its own.
+
+**Target architecture rules:**
+1. **Zero founder/admin keys.** No validator parameter, datum field, or redeemer may give a named key, multisig, or "admin" address power over other users' assets, identity, parameters, or scripts.
+2. **Zero protocol-wide owner keys.** There is no "protocol owner." Ryan has no protocol key.
+3. **Zero governance committee, steward council, or admin multisig.** No proposal or vote by a privileged set can move funds, change rules, resolve disputes, or upgrade identities.
+4. **Zero steward-gated protocol privileges.** A pNFT level may limit what a user can do for themselves (e.g., `can_transact`). A level must never grant power over other users or the protocol.
+5. **"Owner" / "owner-only" = one individual user's own key.** That is the `PnftDatum.owner` of that user's pNFT, or the `DelegationDatum.owner` of that user's own vault, acting only on that user's own pNFT, vault, escrow, claims, and rights. Everywhere this spec says "owner-signed," read: *the user's own pNFT owner key*.
+6. **Ryan's only role is operational and pre-launch.** He signs GitHub merges, and the one-time deployment txs that publish reference scripts. Signing a merge or a deployment tx **confers zero ongoing on-chain admin or founder authority** once validators are deployed. To make that true on chain:
+   - Deployed scripts take no admin key parameter.
+   - Reference-script UTxOs go to an always-fail (unspendable) address, so no deployer can remove or replace them.
+   - Minting policies cannot be re-parameterized by anyone.
+   - **Today's repo does not meet this.** See 1.10. Where reference scripts sit on preprod today is NOT verified.
+
+**How the protocol evolves without an owner:**
+- **Validator rules are immutable once deployed.** A script hash never changes behavior.
+- **Parameters** (fee rates, caps, UBI shares) change only through rules already written into the script. One example is the existing `ubi.ak` fee-share adjustment between `min_ubi_fee_share_bps` and `max_ubi_fee_share_bps`, driven by on-chain stats. Or they change through stake-based consensus, below.
+- **Script evolution:** publish a **new immutable script hash**. Users **opt in** by migrating their own UTxOs with their own key. Validators should carry an owner-signed `Migrate` path that only moves a user's own UTxO to a successor hash named in a stake-consensus-ratified registry entry. Nobody can migrate anyone else.
+- **Stake-based consensus**, not committees: protocol-level changes (successor-script registry entries, parameter tables not covered by formulas) are ratified only by a **stake-weighted tally**. That is ULTRA / ADA stake delegated to bioregion pools and validators (`stake_pool.ak`, `ultralife_validator.ak` validator network), counted on chain by an immutable tally validator, with quorum and threshold fixed at deploy. **This tally validator does not exist in the repo.** `governance.ak` is pNFT-level-weighted (Verified+ propose, Steward weight 3), not stake-weighted, so it is legacy (1.10).
+- **Open design, not decided:** stake weighting concentrates influence with large holders. Mitigations (per-pool caps, time-locked stake, quadratic weighting) are open questions.
+- **Outside UltraLife's control:** Cardano L1 itself changes through Cardano's own on-chain governance (SPOs, DReps). UltraLife can't remove that and doesn't claim to.
 
 ### 0.1 Why a thin signer + on-chain policy, not a wallet
 
@@ -37,7 +64,7 @@ What UltraLife needs is narrower:
 
 1. **Policy on L1, not trust in an agent or server.** Spending caps, allowed actions, expiry, and revocation live in an Aiken datum. The Cardano ledger enforces them. A compromised agent or server can at most do what the datum allows.
 2. **No seed on agent boxes.** Agents build unsigned CBOR (they already do: `service/src/builder/work-auction.ts` returns `status: 'UNSIGNED'`, `llm_cannot_sign: true`). A bounded preprod hot key is the only key an agent runner may ever hold, and only under Phase 2.
-3. **A thin portal** that decodes CBOR independently, shows what will happen, and hands the tx to Ryan's existing wallet (CIP-30), hardware/CLI signer, or later a passkey path.
+3. **A thin portal** that decodes CBOR independently, shows what will happen, and hands the tx to the user's own wallet (CIP-30), hardware/CLI signer, or a passkey path. No protocol key is involved at any point.
 
 This keeps the model in `docs/LLM_SECURITY_MODEL.md` ("LLM builds unsigned, user signs, chain validates") and adds one thing: a scoped, revocable delegate.
 
@@ -67,8 +94,8 @@ Added 2026-11-29 at Ryan's direction (via Cofounder): *"Start with standard devi
 
 The portal session and the Cardano signing key are **separate things**. Biometrics/2FA unlocks the session. Something else must produce an Ed25519 witness, because Cardano L1 verifies Ed25519 key witnesses, and Aiken stdlib v3.0.0 has no P-256 (passkey curve) verifier (Part 2.5).
 
-**Path 1A: non-custodial (power users, and Ryan now).**
-Biometrics/2FA logs into the portal. Transactions are signed by the user's own CIP-30 wallet (Part 2.3) or by `cardano-cli` / a hardware wallet (Part 2.4). The portal never holds a key. **This is the only path for Ryan's owner key and for every owner-only action in 1.7 / 1.8.**
+**Path 1A: non-custodial (power users; Ryan as a preprod tester).**
+Biometrics/2FA logs into the portal. Transactions are signed by the user's own CIP-30 wallet (Part 2.3) or by `cardano-cli` / a hardware wallet (Part 2.4). The portal never holds a key. **This is the recommended path for every user's high-value owner-only actions in 1.7 / 1.8.** Their own key signs. No protocol key exists.
 
 **Path 1B: zero-wallet onboarding (regular users).** Two realistic bridges. Both sign only scoped, low-value, routine actions. High-value and identity-mutating moves stay gated (owner-only list in 1.7, plus a Path 1A signer or an explicit step-up).
 
@@ -84,13 +111,13 @@ Biometrics/2FA logs into the portal. Transactions are signed by the user's own C
 **Bounding the blast radius in Path 1B.**
 - Whichever bridge is used, its key should be the **`delegate`** in a `DelegationDatum` (Part 1.3) under caps and an allowlist, not the owner of anything valuable, wherever the user also has a 1A owner key.
 - For users with no other key, the 1B key is the pNFT `owner`, and the portal enforces a low per-action limit off-chain until delegation exists.
-- `recovery.ak` has `RotateKey { new_owner }` and guardian/steward recovery redeemers. They are the intended on-chain route to move a pNFT from a 1B key to a hardware or CIP-30 key later without re-minting. **Not tested; not verified on preprod.**
+- `recovery.ak` has `RotateKey { new_owner }` (own key) and guardian recovery, where guardians are chosen by the user. It also has `StewardRecovery` (protocol stewards), which is a legacy steward gate (1.10) and must not be part of the target. They are the intended on-chain route to move a pNFT from a 1B key to a hardware or CIP-30 key later without re-minting. **Not tested; not verified on preprod.**
 
 #### 0.3.3 Strict honesty boundary
 
 Onboarding with biometrics/2FA:
 - **Establishes an authenticated portal user.** It can later bind to a `Basic` pNFT through `pnft.MintBasic { owner }`, where `owner` is the 1A wallet key hash or the 1B key hash, and the owner must sign (`validate_mint_basic` checks `extra_signatories`).
-- **Does NOT fake DNA.** Passkey or biometric success is not DNA verification. It never sets `dna_hash` or `level`. `UpgradeStandard` still needs the oracle attestations checked in `pnft.ak` (`verify_oracle_attestations`), and no DNA oracle is live.
+- **Does NOT fake DNA.** Passkey or biometric success is not DNA verification. It never sets `dna_hash` or `level`. `UpgradeStandard` today needs attestations from a fixed `dna_oracle` key set in `PnftConfig` (`verify_oracle_attestations`). That set is a privileged oracle-key hook, flagged legacy in 1.10. No DNA oracle is live. Its keyless replacement is open design.
 - **Does NOT bypass `can_transact`.** A Basic pNFT still cannot post or bid in `work_auction`, cannot claim UBI (`datum.level != Basic` in `ubi.ak`), and cannot open a delegation vault (Part 1.4), whatever the login method.
 - **Does NOT need a DID layer to ship.**
 - What a newly onboarded Basic user can honestly do on preprod: log in, mint a Basic pNFT, view their identity card, and read protocol state. Transacting waits for a real non-Basic upgrade path.
@@ -112,14 +139,14 @@ A DID / verifiable-credential / DNA-oracle layer adds **claims about** the exist
 | File | What it gives us | Reuse? |
 |------|------------------|--------|
 | `lib/ultralife/types.ak` | `VerificationLevel { Basic, Ward, Standard, Verified, Steward }`, `PnftDatum { pnft_id, owner: VerificationKeyHash, level, bioregion: Option<ByteArray>, dna_hash, guardian, ... }`, `can_transact`, `can_propose`, `voting_weight`, `UbiPoolDatum`, `UbiClaimDatum` | **Yes.** The delegation datum binds to `pnft_id` + `owner`. Level gate reuses `can_transact`. |
-| `validators/pnft.ak` | `PnftRedeemer`: `MintBasic`, `MintWard`, `UpgradeStandard`, `UpgradeWardToStandard`, `UpgradeVerified`, `UpgradeSteward`, `TransferGuardianship`, `Burn`. Every path checks `list.has(tx.extra_signatories, datum.owner)`. | **Unchanged.** All pNFT redeemers stay owner-only. |
+| `validators/pnft.ak` | `PnftRedeemer`: `MintBasic`, `MintWard`, `UpgradeStandard`, `UpgradeWardToStandard`, `UpgradeVerified`, `UpgradeSteward`, `TransferGuardianship`, `Burn`. Every path checks `list.has(tx.extra_signatories, datum.owner)`. **Also:** upgrades rely on a fixed `dna_oracle` key list + `oracle_threshold` (`PnftConfig`), and `UpgradeSteward` relies on Steward endorsements. | Owner checks stay (user's own key). The oracle-key and steward-endorsement hooks are **legacy (1.10)**. |
 | `validators/work_auction.ak` | `WorkAuctionRedeemer` (`CreateRequest`…`ResolveDispute`), `find_signer_pnft` (pNFT in inputs/ref inputs, owner in `extra_signatories`), `expect can_transact(...)` on `CreateRequest`/`SubmitBid`, `get_pnft_owner` + `extra_signatories` on `StartWork`/`ReleasePayment`/etc. | **Yes.** Replace the owner-signature check with one `authorized(...)` helper. Level gate unchanged. |
 | `validators/ubi.ak` | `UbiRedeemer { FundPool, ClaimUBI { pnft, cycle }, CloseCycle }`. `validate_claim_ubi` requires pNFT in ref inputs with bioregion match and `level != Basic`, owner in `extra_signatories`, payout to owner's key credential. | **Yes.** Swap `claimant_signed` for `authorized(...)`. Payout destination check stays. |
-| `validators/bioregion.ak` | `BioregionRedeemer { CreateBioregion, RegisterResidency, TransferResidency, UpdateHealth, UpdateMetadata }`. Residency paths check owner in `extra_signatories`. `UpdateHealth` needs a Steward signer from this bioregion. | **Unchanged.** Residency and stewardship stay owner-only. |
+| `validators/bioregion.ak` | `BioregionRedeemer { CreateBioregion, RegisterResidency, TransferResidency, UpdateHealth, UpdateMetadata }`. Residency paths check owner in `extra_signatories`. `UpdateHealth` needs a Steward signer from this bioregion. `UpdateMetadata` needs `governance_approval`. `CreateBioregion` needs Verified+ founders. | Residency stays with the user's own key. Steward / governance / founder gates are **legacy (1.10)**. |
 | `validators/land_rights.ak` | `GrantAccess`, `RevokeAccess`, `UpdateAccess`, `TransferRight`, `TransferStewardship`, ... `verify_pnft_signed` uses `extra_signatories`. | Owner-only for rights changes. Paying a posted `access_fee` can be delegated under cap. |
 | `validators/commons.ak` | `IssuePermit`, `RecordExtraction`, `RecordService`, `PayWages`, ... | `RecordExtraction` against an existing owner-held permit can be delegated. `IssuePermit` / `AssignOperator` stay owner-only. |
 | `validators/records.ak` | `PostRecord { record: RecordDatum }` with `RecordAuth { holders, key_hashes, threshold, recovery }` (`lib/ultralife/control.ak`). | **Yes** for engagement/attestation records. See 1.7: `spine_ok` checks only that `key_hashes` entries are 28 bytes. It does not check a signature today. |
-| `validators/governance.ak` | `CreateProposal` (needs `can_propose`), `Vote` (owner signs, `voting_weight`), `Execute`, `Close`. | **Owner-only.** No delegated votes. |
+| `validators/governance.ak` | `CreateProposal` (needs `can_propose`, Verified+), `Vote` (`voting_weight` by pNFT level), `Execute`, `Close`. `ProposalType` includes `Budget`, `Policy`, `Emergency`, `Constitutional`. | **Legacy (1.10).** A level-weighted governance body is not part of the target. Delegation never touches it. |
 | `validators/spending_bucket.ak` | `SpendingBucketDatum { owner_pnft, buckets, ... }`, `BucketPeriod`, period rollover, `spent_this_period` accounting, `get_current_time` from `validity_range.lower_bound`. | **Pattern reuse only.** See 1.2. |
 | `lib/ultralife/control.ak` | Plant export control: `ControlBlock`, `ControlAttest` (issuer key hash + `expiry_slot`), `control_allows`. | **Pattern reuse only.** Same "key hash + expiry slot, fail closed" shape. Do not overload it with authority. |
 | `lib/ultralife/prc37.ak` | `current_cycle`, `cycle_start`, `in_ubi_window` (37-day cycles). | **Yes.** UBI auto-claim timing and window alignment. |
@@ -225,14 +252,14 @@ Action allowlist note: a bitmask is cheaper but ties bits to constructor order. 
 1. `!revoked`.
 2. `tx.extra_signatories` contains `delegate`.
 3. Both validity bounds are `Finite`. `upper - lower <= caps.max_validity_ms`. `upper <= valid_until`.
-4. Owner pNFT (`pnft_policy`, `owner_pnft`) is a **reference input** whose `PnftDatum.owner == datum.owner` and `can_transact(level)`. If Ryan's pNFT is ever downgraded or burned, the delegate dies with it.
+4. Owner pNFT (`pnft_policy`, `owner_pnft`) is a **reference input** whose `PnftDatum.owner == datum.owner` and `can_transact(level)`. If the user's own pNFT is ever downgraded or burned, the delegate dies with it.
 5. **Action allowlist via `tx.redeemers`** (Plutus V3 exposes `Pairs<ScriptPurpose, Redeemer>`). Every `Spend`/`Mint`/`Withdraw` purpose other than this script must belong to a script in `allowed`, and its redeemer's constructor index must be in `allowed` for that script. Any other script purpose fails. So the delegate cannot spend the vault into an un-allowlisted script, mint pNFTs, or touch governance.
 6. **Rolling cap.** `out = value(vault input) - value(continuing output)`, split into lovelace and ULTRA. If `lower >= window_start + window_ms`, the window resets: `window_start' = lower`, spent counters restart from 0. Then require `out_lovelace <= per_tx_lovelace`, `out_ultra <= per_tx_ultra`, `spent_lovelace' = spent_lovelace + out_lovelace <= window_lovelace`, and the same for ULTRA.
 7. **Fee bound.** `tx.fee <= max_fee_lovelace`. The fee counts inside `out_lovelace` when the vault pays it.
 8. **Continuing output invariant.** Exactly one output at this script holding the state token. Its inline datum equals the input datum with only `window_start`, `spent_lovelace`, `spent_ultra` changed (`DelegationDatum { ..old, window_start: w, spent_lovelace: s, spent_ultra: u } == new`). No reference script. No extra tokens dropped in.
 9. **No token theft.** The state token never leaves the script under `ExecuteDelegated`.
 
-**`OwnerExecute` / `UpdatePolicy` / `Revoke`:** `owner` in `extra_signatories`. `UpdatePolicy` requires `new.nonce == old.nonce + 1` and `new.owner == old.owner`, `new.owner_pnft == old.owner_pnft`. `Revoke` sets `revoked = True`, `nonce + 1`. It can withdraw all funds in the same tx. Revocation costs Ryan one tx and is final the moment it lands.
+**`OwnerExecute` / `UpdatePolicy` / `Revoke`:** `owner` in `extra_signatories`. `UpdatePolicy` requires `new.nonce == old.nonce + 1` and `new.owner == old.owner`, `new.owner_pnft == old.owner_pnft`. `Revoke` sets `revoked = True`, `nonce + 1`. It can withdraw all funds in the same tx. Revocation costs the user one tx with their own key and is final the moment it lands.
 
 ### 1.5 How target validators recognize a delegated action (`lib/ultralife/delegation.ak`)
 
@@ -274,7 +301,7 @@ Target-side change, per validator (proposed, not written):
 | `records.ak` | No signature check on `PostRecord` | Require `authorized(...)` for the subject's pNFT, or a signature from one of `auth.key_hashes`. |
 | `commons.ak` `RecordExtraction` | Permit holder signs | `authorized(...)` for the permit holder's pNFT. |
 | `land_rights.ak` access-fee path | Holder signs | `authorized(...)` only for paying a posted `access_fee`. |
-| `pnft.ak`, `bioregion.ak`, `governance.ak`, land `Transfer*`/`GrantAccess`/`RevokeAccess`/`UpdateAccess` | Owner signs | **No change. Never call `authorized`.** These stay `extra_signatories` only. |
+| `pnft.ak`, `bioregion.ak` residency, land `Transfer*`/`GrantAccess`/`RevokeAccess`/`UpdateAccess` | User's own key signs | **No change. Never call `authorized`.** These stay `extra_signatories` of the user's own key only. (`governance.ak` is legacy and out of scope, 1.10.) |
 
 ### 1.6 UBI claiming under delegation
 
@@ -285,16 +312,16 @@ Target-side change, per validator (proposed, not written):
 if datum.bioregion == Some(bioregion) && datum.level != Basic {
 ```
 
-So **Basic cannot claim UBI**, and the pNFT must already carry `bioregion == Some(pool.bioregion)`. `PnftDatum.bioregion` is documented as `None for Basic`. The only documented pNFT is Basic with no bioregion. **Nobody can claim UBI on preprod today.** Ward passes `level != Basic` on paper. Whether Ward should claim is a policy question for Ryan, not something this spec decides.
+So **Basic cannot claim UBI**, and the pNFT must already carry `bioregion == Some(pool.bioregion)`. `PnftDatum.bioregion` is documented as `None for Basic`. The only documented pNFT is Basic with no bioregion. **Nobody can claim UBI on preprod today.** Ward passes `level != Basic` on paper. Whether Ward should claim is a pre-deploy design question (Appendix), not something this spec decides. It is immutable once deployed.
 
 **Delegated auto-claim (routine):**
 - Allowlist entry `(ubi_hash, constructor_of(ClaimUBI))`.
 - Delegated tx: spend UBI pool UTxO with `ClaimUBI { pnft, cycle }`, owner pNFT as reference input (already required), vault UTxO spent with `ExecuteDelegated`, delegate signs.
-- **Payout cannot be redirected.** `verify_tokens_to_claimant` sums ULTRA only to outputs whose payment credential is `VerificationKey(pnft_data.owner)`. The delegate's key is not the owner key. The delegation path adds no destination parameter. UBI goes to Ryan's own key address or the tx fails.
+- **Payout cannot be redirected.** `verify_tokens_to_claimant` sums ULTRA only to outputs whose payment credential is `VerificationKey(pnft_data.owner)`. The delegate's key is not the owner key. The delegation path adds no destination parameter. UBI goes to the claimant's own key address or the tx fails.
 - The vault pays at most `max_fee_lovelace`. A claim moves no vault funds beyond the fee. An extra delegation rule: when the only non-vault purpose is `ubi.ClaimUBI`, require `out_ultra == 0`.
 - Timing: the agent runner uses `prc37.in_ubi_window` / `cycle_start` to submit once per cycle. Double claims fail on chain (`verify_no_prior_claim`).
 
-**Owner-signed only (never delegated):** any change to where UBI pays out. That needs a new validator change and Ryan's signature. `FundPool` and `CloseCycle` (treasury and governance). Changing the bioregion that makes the pNFT eligible.
+**User's own key only (never delegated):** changing the bioregion that makes the pNFT eligible. **UBI payout redirection is not an owner power either.** The immutable `ubi.ak` rule pays only the claimant's own key credential, and no one, Ryan included, can change that without a new script hash that users opt into. **Legacy:** `FundPool` / `CloseCycle` currently lean on treasury/governance hooks (1.10). The target is formula-driven funding from fee flows and permissionless cycle close after the window.
 
 **Review finding (unverified, needs compile + test):** `verify_no_prior_claim`, `verify_claim_record`, and `verify_pool_datum_updated` each run `expect claim: UbiClaimDatum = data` (or `UbiPoolDatum`) inside `list.any` over **all** reference inputs or outputs. The claim tx must carry a `PnftDatum` reference input and both a pool output and a claim-record output. If a datum of another shape is visited first, the `expect` fails the whole tx. As written, `ClaimUBI` may be unsatisfiable or order-dependent. This must be fixed with a tolerant decode (`if data is UbiClaimDatum`, or a typed tag) and tested before UBI delegation means anything. Same pattern appears in `bioregion.ak` (`verify_residency_datum`, `verify_residency_record`) and `land_rights.ak` (`validate_grant_access`).
 
@@ -302,32 +329,35 @@ So **Basic cannot claim UBI**, and the pNFT must already carry `bioregion == Som
 
 **Real on-chain rules today:**
 - `RegisterResidency` (`bioregion.ak`, `validate_register_residency`): the comment says "pNFT must be Standard level", **but the code does not check level.** It checks only `owner_signed && datum_updated && record_created`. On paper a Basic owner could register residency. This is a gap. Recommend adding `can_transact(level)` (or `level_weight >= Standard`) before any residency work. Not fixed here.
-- `RegisterResidency` does **not** write `PnftDatum.bioregion`. UBI eligibility reads `PnftDatum.bioregion`. So registering residency alone does not make anyone UBI-eligible. Setting `PnftDatum.bioregion` happens through pNFT upgrade paths, which are owner-signed. Flag for Ryan: these two records need one source of truth.
+- `RegisterResidency` does **not** write `PnftDatum.bioregion`. UBI eligibility reads `PnftDatum.bioregion`. So registering residency alone does not make anyone UBI-eligible. Setting `PnftDatum.bioregion` happens through pNFT upgrade paths, which are owner-signed. Open question: these two records need one source of truth, fixed before deploy because the rule is immutable after.
 - `TransferResidency`: pNFT must currently be resident here, owner signs.
-- `CreateBioregion` (beacon mint): founders need `Verified`+.
-- `UpdateHealth`: needs a `Steward` pNFT from this bioregion to sign.
+- `CreateBioregion` (beacon mint): founders need `Verified`+. **Legacy founder/level gate (1.10).**
+- `UpdateHealth`: needs a `Steward` pNFT from this bioregion to sign. **Legacy steward gate (1.10).** The target is oracle-free or stake-bonded evidence under immutable rules.
 - Land: `RegisterLand` needs `can_steward_land` (Verified+). Subsurface/water rights need Verified+. Other rights need `level != Basic`.
 
 **Routine, delegable (under caps + allowlist):**
 
 | Action | Validator / redeemer | Bound |
 |--------|---------------------|-------|
-| Engagement / attestation record (e.g., `TagEvent`, `Task`, `Run`) for Ryan's own pNFT | `records.PostRecord` | No vault value out beyond fee. Needs the `records.ak` auth fix in 1.5. |
-| Pay a posted land `access_fee` to enter a parcel that already allows the level | `land_rights` access path | `per_tx` + window ULTRA cap. Payee is the land datum's steward, not chosen by the delegate. |
+| Engagement / attestation record (e.g., `TagEvent`, `Task`, `Run`) for the user's own pNFT | `records.PostRecord` | No vault value out beyond fee. Needs the `records.ak` auth fix in 1.5. |
+| Pay a posted land `access_fee` to enter a parcel that already allows the level | `land_rights` access path | `per_tx` + window ULTRA cap. Payee is the land datum's right-holder (named `primary_steward` in code), not chosen by the delegate. |
 | Log extraction under an **existing** owner-held permit | `commons.RecordExtraction` | Quantity bounded by the permit's own `quantity_limit`. |
 | Read bioregion / pNFT state | Off-chain (Koios / Blockfrost) | No tx. |
 
-**Owner-signed only (Ryan's signature, never `authorized`):**
-- `bioregion.RegisterResidency`, `bioregion.TransferResidency` (residency and migration).
-- `bioregion.UpdateHealth`, `UpdateMetadata`, `CreateBioregion` (stewardship and governance).
-- `governance.CreateProposal`, `governance.Vote`, `Execute`, `Close`.
-- `land_rights.TransferRight`, `TransferStewardship`, `LeaseRight`, `GrantAccess`, `RevokeAccess`, `UpdateAccess`, `RegisterLand`, `RegisterTraditionalClaim`.
-- `commons.IssuePermit`, `AssignOperator`, `AddWorker`, `RemoveWorker`, `Decommission`.
-- `pnft.UpgradeStandard`, `UpgradeVerified`, `UpgradeSteward`, `MintBasic`, `MintWard`, `TransferGuardianship`, `Burn`.
-- Any UBI payout redirection.
-- `delegation_policy.UpdatePolicy`, `Revoke`, `Open`, `Close`.
+**User's own key only (the individual's own pNFT owner key, never `authorized`, never a protocol key):**
+- `bioregion.RegisterResidency`, `bioregion.TransferResidency`: the user's own residency and migration.
+- `land_rights.TransferRight`, `LeaseRight`, `GrantAccess`, `RevokeAccess`, `UpdateAccess`, `RegisterLand`, `RegisterTraditionalClaim`: only for rights the user personally holds.
+- `commons.IssuePermit`, `AssignOperator`, `AddWorker`, `RemoveWorker`, `Decommission`: only where the user is the commons' own operator. Today several of these also require `verify_governance_approval` (legacy, 1.10).
+- `pnft.MintBasic`, `MintWard`, `TransferGuardianship`, `Burn`, and the user's own side of `UpgradeStandard` / `UpgradeVerified` / `UpgradeSteward`. The attestation half of upgrades (oracle keys, steward endorsements) is legacy (1.10).
+- `delegation_policy.Open`, `Close`, `UpdatePolicy`, `Revoke`: only on the user's own vault.
 
-These are enforced twice: the target validators never call `authorized`, and the delegation allowlist should never list them. A bad allowlist cannot open them because the target still demands the owner key.
+**Nobody's key (immutable rules or stake consensus only; legacy code in 1.10):**
+- Bioregion health and metadata (`UpdateHealth`, `UpdateMetadata`), bioregion creation gates.
+- `governance.*` proposals, votes, execution: replaced by the stake-weighted tally in 0.0.
+- Treasury emergency withdrawals, oracle price updates, dispute resolution, slashing.
+- Any UBI payout destination. Fixed by the immutable `ubi.ak` rule.
+
+User-own-key actions are enforced twice: the target validators never call `authorized`, and the delegation allowlist should never list them. A bad allowlist cannot open them because the target still demands the user's own key.
 
 ### 1.8 Routine vs owner-signed: work_auction
 
@@ -341,9 +371,9 @@ These are enforced twice: the target validators never call `authorized`, and the
 | reject bid | `RejectBid` (6) | Yes | |
 | start | `StartWork` (7) | Yes (worker) | |
 | submit_work | `SubmitWork` (8) | Yes (worker) | Evidence hash must be real. No invented hashes. |
-| verify | `VerifyWork` (9) | **Owner only** for now | Judgment call with attestations. |
-| release_payment | `ReleasePayment` (10) | Owner only above cap. Auto-release path already exists. | Recommend owner-only on preprod until hashes exist. |
-| refund / dispute | `RequestRefund` (11), `InitiateDispute` (12), `ResolveDispute` (13) | **Owner only** | |
+| verify | `VerifyWork` (9) | **Requester's own key** for now | Judgment call with attestations. |
+| release_payment | `ReleasePayment` (10) | Requester's own key above cap. Auto-release path already exists (an immutable rule, no one's key). | Recommend requester-key-only on preprod until hashes exist. |
+| refund / dispute | `RequestRefund` (11), `InitiateDispute` (12): party's own key. `ResolveDispute` (13): **today only the governance contract (legacy, 1.10).** | Not delegated | Target: immutable resolution (deadline refund, auto-release, fixed split on timeout) or a stake-bonded arbiter pool. No committee. |
 
 Constructor indices follow declaration order in `WorkAuctionRedeemer` and match `scripts/work-auction-chain.mjs` (`CreateRequest` = 0, `SubmitBid` = 3, `AcceptBid` = 5, `StartWork` = 7, `SubmitWork` = 8, `ReleasePayment` = 10). Others are NOT verified against compiled `plutus.json`.
 
@@ -351,7 +381,7 @@ Constructor indices follow declaration order in `WorkAuctionRedeemer` and match 
 
 | Threat | Bound |
 |--------|-------|
-| Agent hot key stolen | At most `per_tx` and `window` caps, only on allowlisted (script, constructor) pairs, only until `valid_until`. Ryan revokes in one tx. Max loss = vault balance, which Ryan sizes. |
+| Agent hot key stolen | At most `per_tx` and `window` caps, only on allowlisted (script, constructor) pairs, only until `valid_until`. The user revokes with their own key in one tx. Max loss = vault balance, which the user sizes. |
 | Delegate redirects UBI | Impossible by design. `ubi.ak` pays only `VerificationKey(pnft_data.owner)`. |
 | Delegate mutates identity / residency / votes | Targets never call `authorized`. Owner key required. |
 | Forged policy datum at the script address | Ignored without the state token. Token mint needs the owner signature. |
@@ -363,6 +393,32 @@ Constructor indices follow declaration order in `WorkAuctionRedeemer` and match 
 | Downgraded / burned owner pNFT | Re-checked every use (reference input + `can_transact`). |
 | Hot key on the standing Grok bot | **Not allowed.** `docs/RED_TEAM.md`: the standing protocol bot stays keyless. The delegate runs as a separate preprod process with one burner key. |
 | Reference-input `expect` crashes (1.6) | Fix before relying on UBI/bioregion delegation. |
+| Privileged key compromise (founder, oracle, multisig, governance) | **Eliminated in the target** by having no such keys. **Present today** (1.10). Any of those keys is a single point of capture until removed. |
+
+### 1.10 Legacy admin / committee / steward / founder / oracle hooks in today's repo (remove or refactor before mainnet)
+
+Read at `main` `053ecd56`. Not compiled, not tested. These conflict with 0.0. They are documented here so the spec stays honest about what the repo contains today versus the target.
+
+| File | Hook today | Why it conflicts | Target refactor |
+|------|-----------|------------------|-----------------|
+| `validators/genesis.ak` | `GenesisConfig.founding_oracles`, `founding_stewards` (wallet keys). Redeemers `FounderSelfVerify`, `FounderBecomeSteward`, `GenesisVerifyDNA { founder_attestations }`, `GenesisEndorseSteward { founder_endorsements }`. Decentralization handoff gated on `steward_threshold`. The header says "Founder keys have special powers (can verify DNA, endorse Stewards, etc.)". | Founder keys | Delete founder paths. No genesis privilege. Identity levels come only from the keyless attestation design (open). |
+| `validators/pnft.ak` | `PnftConfig.dna_oracle: List<VerificationKeyHash>` + `oracle_threshold` gate `UpgradeStandard` and related upgrades (`verify_oracle_attestations`). `UpgradeSteward` needs Steward endorsements (`verify_steward_endorsements`). | Fixed oracle-key set; steward gate | Replace with a keyless or stake-bonded, slashable attestation (open design). No fixed key list in params. Drop protocol-privileged `Steward` endorsement. |
+| `validators/governance.ak` | `CreateProposal` (Verified+ via `can_propose`), `Vote` weighted by pNFT level (`voting_weight`: Steward 3), `Execute`. `ProposalType { Budget, Policy, Emergency, Constitutional }`. | Level-weighted governance body | Retire. Replace with the immutable stake-weighted tally + successor-script registry (0.0). |
+| `validators/treasury.ak` | `TreasuryConfig.multisig: MultisigConfig { signers, threshold }`. `UpdateOracle` (multisig), `EmergencyWithdraw { governance_proof }` via `governance_contract`. | Admin multisig; governance withdrawal | Price from an on-chain feed or formula, no emergency withdrawal, or stake-ratified only. |
+| `validators/ultralife_validator.ak` | Fee pool datum `admin: ByteArray` ("Administrator (governance contract)"). `verify_slash_authority` accepts the governance address appearing **in reference inputs** or as a signer. | Admin field; governance slashing. Also, a reference input can be added by anyone, so this check looks bypassable (unverified). | Slashing only by immutable fraud-proof rules. Remove `admin`. |
+| `validators/work_auction.ak` | `ResolveDispute`: "Only governance contract can resolve disputes" (`verify_from_governance(tx, config.governance_contract)`). | Committee dispute power | Immutable timeout rules or a stake-bonded arbiter pool chosen by the parties. |
+| `validators/bioregion.ak` | `UpdateHealth` needs a Steward signer (`verify_steward_approval`). `UpdateMetadata` needs `governance_approval` (`governance_contract`). `CreateBioregion` needs Verified+ founders (`verify_founders`). | Steward / governance / founder gates | Evidence-based immutable rules or stake consensus. |
+| `validators/oracle_bioregion.ak` | `StewardHealthUpdate { steward_pnft }`, `governance_contract` in config. | Steward gate | Same as above. |
+| `validators/oracle_impact.ak` | Issuer must be Verified/Steward. Some paths `expect issuer.level == Steward`. | Steward gate on attestations | Stake-bonded attesters. Level limits self only. |
+| `validators/stake_pool.ak` | Pool registration needs a Steward endorsement from the bioregion (`verify_steward_endorsement`). | Steward gate on pool entry | Permissionless pool registration with a bond. |
+| `validators/recovery.ak` | `StewardRecovery { vouching_stewards }`. | Protocol stewards can move a user's pNFT | Keep `RotateKey` and user-chosen guardians only. |
+| `validators/commons.ak` | `verify_governance_approval` (`governance_script` in inputs) on establishment and other paths. | Governance gate | Operator-own-key plus immutable rules. |
+| `validators/asset_impact.ak` | `CorrectImpacts { governance_approval }` via `governance_contract`. | Governance correction power | Append-only corrections by the original attester, or stake-ratified. |
+| `validators/land_rights.ak` | `verify_governance_approval(...)` on some paths. Land stewardship requires Verified+ (`can_steward_land`). | Governance gate (the level check is self-limiting and can stay) | Remove the governance path. |
+| `validators/isotope.ak` | `IsotopeConfig.labs: List<AssetName>` (licensed converters). **Also:** `signer_is_lab` returns true if *any* signer exists and `labs` is non-empty. It does not check the signer is a listed lab. | Allowlisted operator set, plus what looks like a check bug (unverified) | Licensed-facility attestation via the `control.ak` `ControlAttest` pattern bound to the signer. Fix the check. |
+| `validators/ubi.ak` | `FundPool` / `CloseCycle` lean on treasury/governance roles (`UbiConfig.treasury`). | Treasury role | Formula funding from fees. Permissionless close after window. |
+
+Before mainnet, every row needs either removal or a cross-vendor-reviewed refactor. That needs its own PR with an honesty block, cross-vendor review, and Ryan's merge.
 
 ---
 
@@ -412,7 +468,7 @@ Every mode starts with portal login by passkey (device biometric) or TOTP 2FA (0
 
 ```js
 const api = await window.cardano[walletName].enable();
-if ((await api.getNetworkId()) !== 0) throw new Error('Preprod only. Mainnet is refused until Ryan signs off.');
+if ((await api.getNetworkId()) !== 0) throw new Error('Preprod only. Mainnet is refused until the mainnet deployment gate passes.');
 const decoded = decodeTx(envelope.unsigned_cbor);    // CSL/Mesh, client-side
 assertMatches(decoded, envelope.expected);           // hard gate
 const witnessSet = await api.signTx(envelope.unsigned_cbor, /* partialSign */ true);
@@ -427,15 +483,15 @@ const txHash = await api.submitTx(signed);           // or return witness to the
 
 | Step | Builder output | Phase 1 signer | Phase 2 signer |
 |------|----------------|----------------|----------------|
-| `post_job` (`CreateRequest`) | `buildWorkAuction` → UNSIGNED | Ryan, portal | Delegate hot key under cap |
+| `post_job` (`CreateRequest`) | `buildWorkAuction` → UNSIGNED | Requester's own wallet, portal | Requester's delegate under cap |
 | `bid` (`SubmitBid`) | UNSIGNED | Worker's wallet, portal | Worker's delegate |
-| `accept_bid` (`AcceptBid`, funds escrow) | UNSIGNED | Ryan, portal | Delegate only if ≤ cap, else Ryan |
+| `accept_bid` (`AcceptBid`, funds escrow) | UNSIGNED | Requester's own wallet, portal | Requester's delegate only if ≤ cap, else the requester's own key |
 | `start` (`StartWork`) | UNSIGNED | Worker | Worker's delegate |
 | `submit_work` (`SubmitWork`) | UNSIGNED | Worker | Worker's delegate |
-| `verify` (`VerifyWork`) | UNSIGNED | Ryan | **Ryan** |
-| `release_payment` (`ReleasePayment`) | UNSIGNED | Ryan | **Ryan** above cap |
+| `verify` (`VerifyWork`) | UNSIGNED | Requester's own key | **Requester's own key** |
+| `release_payment` (`ReleasePayment`) | UNSIGNED | Requester's own key | **Requester's own key** above cap, or immutable auto-release |
 
-The first full run is all-Ryan (Phase 0/1). Delegation comes only after real hashes exist.
+On preprod, Ryan acts as an ordinary test requester with his own pNFT. That is a user key, not a protocol key. The first full run is signed entirely by the participants' own keys (Phase 0/1). Delegation comes only after real hashes exist.
 
 **UBI in the portal:**
 - Eligibility panel, read-only from chain: pNFT `level`, `PnftDatum.bioregion`, current cycle and `in_ubi_window` (`prc37`), whether a `UbiClaimDatum` already exists for `(pnft, cycle)`, pool `ubi_pool` / `claims_count`. If `level == Basic` or `bioregion == None`, show **"Not eligible: Basic cannot claim UBI"** with the verbatim rule. No "coming soon" claim button.
@@ -447,7 +503,7 @@ The first full run is all-Ryan (Phase 0/1). Delegation comes only after real has
 - Prove membership: present the pNFT UTxO as a reference input in a tx, or sign a CIP-8 `signData` challenge with the owner key for off-chain checks. No new token.
 - Two visual zones:
   - **Routine local** (neutral styling, delegable): post engagement record, pay posted access fee, log extraction under an existing permit.
-  - **Identity / high value** (red border, owner-only, typed confirmation, never auto-signed): register or transfer residency, governance vote, land/commons rights changes, pNFT upgrades, UBI destination, delegation policy changes.
+  - **Identity / high value** (red border, owner-only, typed confirmation, never auto-signed): register or transfer residency, the user's own land/commons rights changes, the user's own pNFT upgrades, and the user's own delegation policy changes. There is **no** governance-vote, steward, or admin zone: the portal exposes no protocol-privileged actions. Legacy governance/steward redeemers (1.10) are hidden and refused by the decoder.
 - The portal labels the zone from the **decoded redeemer constructor and script hash**, not from the envelope's `action` string.
 
 ### 2.4 Mode B: Preprod CLI / hardware signer
@@ -455,9 +511,9 @@ The first full run is all-Ryan (Phase 0/1). Delegation comes only after real has
 For headless or hardware signing without `WALLET_SEED_PHRASE` on any agent box:
 
 1. Agent runs a builder with default unsigned output (`scripts/work-auction.mjs` / `work-auction-chain.mjs` already default to UNSIGNED; `--submit` is opt-in). It writes `tx.unsigned.json` as a `cardano-cli` text envelope (`Unwitnessed Tx ConwayEra`) plus the envelope JSON.
-2. The file moves to Ryan's machine by a signed handoff (git branch or direct copy). Never chat.
-3. Ryan decodes and checks with `cardano-cli conway transaction view --tx-file tx.unsigned.json` and the same `expected` diff tool the portal uses.
-4. Ryan witnesses with a hardware wallet (`cardano-hw-cli transaction witness`) or a cold `cardano-cli conway transaction witness --signing-key-file`, assembles, and submits.
+2. The file moves to the signing user's machine (Ryan, when he tests as a user) by a signed handoff (git branch or direct copy). Never chat.
+3. The user decodes and checks with `cardano-cli conway transaction view --tx-file tx.unsigned.json` and the same `expected` diff tool the portal uses.
+4. The user witnesses with their own hardware wallet (`cardano-hw-cli transaction witness`) or a cold `cardano-cli conway transaction witness --signing-key-file`, assembles, and submits.
 5. The tx hash is recorded in `docs/TESTNET_STATUS.md` only after it shows on a preprod explorer.
 
 ### 2.5 Mode C: Passkey as the on-chain signer (future)
@@ -475,7 +531,7 @@ Options:
 | C3. Passkey-gated signer (enclave / MPC) | Passkey unlocks an ed25519 key held in a secure enclave or split by MPC. The enclave signs normal Cardano witnesses. | Works today. Nothing changes on chain. Delegation caps still bound it. | Trust in the enclave/MPC operator. Needs an audit. |
 | C4. Passkey as delegation `owner` approval | Passkey approves `UpdatePolicy`/`Revoke` through C3. Hardware wallet stays the root. | Smallest blast radius. | Two systems. |
 
-**Recommendation:** C3 is the same thing as the 0.3.2 Path 1B-ii bridge. For on-chain authority, use C4 via C3 after Phase 2 delegation is proven on preprod. Hardware wallet stays the root owner key. Revisit C1 only when a native secp256r1 builtin is confirmed in a released Plutus version and Aiken stdlib.
+**Recommendation:** C3 is the same thing as the 0.3.2 Path 1B-ii bridge. For on-chain authority, use C4 via C3 after Phase 2 delegation is proven on preprod. The user's hardware wallet stays the root of their own pNFT owner key. Revisit C1 only when a native secp256r1 builtin is confirmed in a released Plutus version and Aiken stdlib.
 
 ---
 
@@ -483,20 +539,23 @@ Options:
 
 | Phase | Work | Exit gate |
 |-------|------|-----------|
-| **0** | Fix CI (Aiken install pin vs `compiler = "v1.1.23"`). Add `required_signers` to `service/src/builder/work-auction.ts`. Fix the datum-`expect` pattern in `ubi.ak` / `bioregion.ak` / `land_rights.ak`. Add the level check to `RegisterResidency`. First **manual, Ryan-signed** `work_auction` bid→escrow→pay on preprod with a Ryan-signed Standard pNFT (no fake DNA). | Real preprod tx hashes recorded in `docs/TESTNET_STATUS.md`. CI green. Cross-vendor review on the `ubi`/`bioregion` fixes. |
-| **1a** | Thin portal: **passkey (device biometric) / TOTP 2FA login (0.3.1)**, CIP-30 + client-side CBOR decoder + `expected` diff (Path 1A), consuming `work-auction.ts` and `work-auction-chain.mjs` output. Preprod hard gate. Optional Basic pNFT mint for new accounts (no DNA, no level change). | Ryan completes one labor loop through the portal via Path 1A. Hashes recorded. A new user can sign up with a passkey and no wallet extension. |
-| **1c** | Path 1B zero-wallet bridge on preprod: PRF-derived client key first, gated KMS/enclave signer as fallback, with custody disclosure, backup passkey, and recovery codes. Low-value routine actions only. | Bridge reviewed cross-vendor (identity + keys). Custody wording signed by Ryan (public copy). |
-| **1b** | UBI + bioregion chain builders (unsigned only): `ClaimUBI`, residency read, `records.PostRecord` engagement. Portal eligibility + identity panels. | One real preprod `ClaimUBI` by a non-Basic pNFT with bioregion set, Ryan-signed, hash recorded. Until then UBI is labeled not live. |
-| **2** | `validators/delegation_policy.ak` + `lib/ultralife/delegation.ak`. `authorized()` wired into `work_auction`, `ubi.ClaimUBI`, `records.PostRecord`, `commons.RecordExtraction`, land access-fee. Owner-only paths untouched. Aiken property tests: caps, window rollover, expiry, revoke, allowlist, UBI redirect attempt, residency attempt by delegate, Basic owner. One capped burner hot key on preprod, separate from the standing Grok bot. | **Cross-vendor review (Claude + Grok) required before merge** (identity + chain + payments). Ryan merges. Red-team pass per `docs/MORNING_PREPROD.md`. |
-| **3** | DID / VC / DNA-oracle layer on top of 0.3 accounts and existing pNFTs (0.3.4), no re-onboarding. On-chain passkey authority R&D (C1/C4). External security audit of delegation, portal, and any Path 1B signer. | Audit report. **Explicit Ryan sign-off before any mainnet deploy.** No mainnet before Phases 0–2 have real preprod hashes. |
+| **0** | Fix CI (Aiken install pin vs `compiler = "v1.1.23"`). Add `required_signers` to `service/src/builder/work-auction.ts`. Fix the datum-`expect` pattern in `ubi.ak` / `bioregion.ak` / `land_rights.ak`. Add the level check to `RegisterResidency`. First **manual** `work_auction` bid→escrow→pay on preprod, signed by each participant's own key (Ryan testing as a user). Needs a real Standard pNFT; no fake DNA. Today Standard depends on the legacy oracle-key hook, so this is blocked until a keyless upgrade path or an honest preprod-only test path exists. | Real preprod tx hashes recorded in `docs/TESTNET_STATUS.md`. CI green. Cross-vendor review on the `ubi`/`bioregion` fixes. |
+| **1a** | Thin portal: **passkey (device biometric) / TOTP 2FA login (0.3.1)**, CIP-30 + client-side CBOR decoder + `expected` diff (Path 1A), consuming `work-auction.ts` and `work-auction-chain.mjs` output. Preprod hard gate. Optional Basic pNFT mint for new accounts (no DNA, no level change). | One labor loop completed through the portal via Path 1A, with each party's own key. Hashes recorded. A new user can sign up with a passkey and no wallet extension. |
+| **1c** | Path 1B zero-wallet bridge on preprod: PRF-derived client key first, gated KMS/enclave signer as fallback, with custody disclosure, backup passkey, and recovery codes. Low-value routine actions only. | Bridge reviewed cross-vendor (identity + keys). Custody wording signed off by Ryan (public copy). |
+| **1b** | UBI + bioregion chain builders (unsigned only): `ClaimUBI`, residency read, `records.PostRecord` engagement. Portal eligibility + identity panels. | One real preprod `ClaimUBI` by a non-Basic pNFT with bioregion set, signed by the claimant's own key, hash recorded. Until then UBI is labeled not live. |
+| **2** | `validators/delegation_policy.ak` + `lib/ultralife/delegation.ak`. `authorized()` wired into `work_auction`, `ubi.ClaimUBI`, `records.PostRecord`, `commons.RecordExtraction`, land access-fee. User-own-key paths untouched. No admin path added. Aiken property tests: caps, window rollover, expiry, revoke, allowlist, UBI redirect attempt, residency attempt by delegate, Basic owner. One capped burner hot key on preprod, separate from the standing Grok bot. | **Cross-vendor review (Claude + Grok) required before merge** (identity + chain + payments). Ryan merges (repo gate only). Red-team pass per `docs/MORNING_PREPROD.md`. |
+| **2.5** | **Remove or refactor every legacy hook in 1.10** (founder keys, oracle-key sets, multisig, governance, steward gates). Build the immutable stake-weighted tally + successor-script registry (0.0). Lock reference scripts at an always-fail address. | Each refactor gets its own PR with an honesty block and cross-vendor review. A grep of deployed params shows no admin/founder/committee keys. |
+| **3** | DID / VC / DNA-oracle layer (keyless or stake-bonded attesters, no fixed oracle keys) on top of 0.3 accounts and existing pNFTs (0.3.4), no re-onboarding. On-chain passkey authority R&D (C1/C4). External security audit of delegation, portal, and any Path 1B signer. | Audit report. Ryan signs the repo merge and one-time deployment tx, which gives him **no on-chain authority afterward**. No mainnet before Phases 0–2.5 are done with real preprod hashes. |
 
 Standing rules for every phase: honesty block on every PR (Tested / CI / NOT verified). No invented tx, DNA, or evidence hashes. Secrets in env only. Ads stay off.
 
 ---
 
-## Appendix: open questions for Ryan (route via UL Chief of Staff)
+## Appendix: open questions for Ryan (route via UL Chief of Staff). Decide before deploy, because the rules are immutable after.
 
 1. Should Ward pNFTs claim UBI? (`ubi.ak` allows any `level != Basic`.)
 2. Which record is the residency source of truth: `PnftDatum.bioregion` or the `bioregion.ak` residency record?
 3. Default caps for a preprod delegate (suggest: per-tx 50 ULTRA / 10 ADA, window 200 ULTRA / 25 ADA per 24h, `valid_until` 30 days, `max_fee_lovelace` 1 ADA).
-4. Should `ReleasePayment` ever be delegated, or stay owner + auto-release only?
+4. Should `ReleasePayment` ever be delegated, or stay requester's own key + auto-release only?
+5. Stake-consensus design: which stake counts (ULTRA, ADA delegated to bioregion pools, validator bond), quorum and threshold, and anti-concentration measures.
+6. What replaces the fixed DNA-oracle key set for `Standard` without any privileged keys?
