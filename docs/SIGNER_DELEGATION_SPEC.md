@@ -25,6 +25,7 @@ Requested by Ryan via Cofounder, 2026-11-29. Written against `main` @ `053ecd56`
 | DNA | No fake DNA. `Standard` is protocol spec, not offered. `build_mint_pnft` is Basic-only. |
 | Onboarding | **Not built.** Biometric/2FA onboarding (0.3) is a portal-session design. It does not fake DNA, set a level, or bypass `can_transact`. No DID layer exists or is required. |
 | Mainnet | **None.** No mainnet deploy without real preprod hashes, removal of the legacy admin/committee/steward/oracle hooks listed in 1.10, and Ryan's sign-off on the repo merge and one-time deployment tx (an operational gate only; see 0.0). |
+| Crypto-agility | **Spec only.** `AuthScheme`, rotation and migration redeemers, rescue commitments, WOTS+/SLH-DSA verifiers: none compiled. **No ExUnits or tx-size benchmark** for any hash-based path. SLH-DSA sizes and the 16,384-byte tx limit are cited, not measured. Key rotation not tested. Today `PnftDatum.owner` is hardcoded Ed25519. Prompted by the MIT CSAIL Lattice Frontier Workshop / Cryptography Incident Review Group news as relayed; those materials were not reviewed here. |
 | Admin keys | **Target: none.** **Today: the repo still has them.** `genesis.ak` founder keys, `pnft.ak` fixed DNA-oracle key set, `treasury.ak` multisig + governance emergency withdraw, `governance.ak` level-weighted proposals and votes, steward gates in `bioregion.ak` / `oracle_bioregion.ak` / `stake_pool.ak` / `recovery.ak`, a governance-only `ResolveDispute` in `work_auction.ak`, an `admin` field in the `ultralife_validator.ak` fee pool, and more. Full list in 1.10. These are legacy gaps, not the target. |
 | Signing | Each user's own pNFT/vault key signs that user's own on-chain actions. Ryan signs GitHub merges and, before launch, the deployment txs. **That gives him zero ongoing on-chain admin or founder authority** once immutable validators are deployed. On preprod tests Ryan signs as an ordinary user with his own pNFT. The standing Grok protocol bot stays keyless (`docs/RED_TEAM.md`). |
 
@@ -201,8 +202,11 @@ pub type Caps {
 pub type DelegationDatum {
   // --- owner/policy fields (immutable under ExecuteDelegated) ---
   owner_pnft: AssetName,
-  owner: VerificationKeyHash,
-  delegate: VerificationKeyHash,
+  /// Crypto-agile (1.11): never a hardcoded single signature type.
+  owner: AuthScheme,
+  delegate: AuthScheme,
+  /// Optional one-time hash-based rescue (1.11.4).
+  rescue: Option<RescueCommit>,
   allowed: List<AllowedAction>,
   caps: Caps,
   /// POSIX ms. Delegate path dead after this.
@@ -225,7 +229,22 @@ pub type DelegationRedeemer {
   UpdatePolicy { new: DelegationDatum }
   /// Owner kills the delegate. revoked = True, nonce + 1. Funds may be withdrawn in the same tx.
   Revoke
+  /// Crypto-agility (1.11.2). All owner-only, user-initiated.
+  RotateOwnerKey { new_owner: AuthScheme }
+  RotateDelegateKey { new_delegate: AuthScheme }
+  Migrate { successor: ScriptHash }
+  /// One-time; only to the pre-committed successor (1.11.4).
+  Rescue { preimage: ByteArray }
 }
+
+pub type RescueCommit {
+  /// blake2b_256(preimage ++ successor ++ new_owner_hash)
+  commitment: ByteArray,
+  successor: ScriptHash,
+  new_owner_hash: ByteArray,
+}
+
+// AuthScheme and auth_ok: see 1.11.1.
 
 pub type DelegationMint {
   /// Mint one state token, asset name = owner_pnft. Owner signs. Owner pNFT
@@ -393,6 +412,7 @@ Constructor indices follow declaration order in `WorkAuctionRedeemer` and match 
 | Downgraded / burned owner pNFT | Re-checked every use (reference input + `can_transact`). |
 | Hot key on the standing Grok bot | **Not allowed.** `docs/RED_TEAM.md`: the standing protocol bot stays keyless. The delegate runs as a separate preprod process with one burner key. |
 | Reference-input `expect` crashes (1.6) | Fix before relying on UBI/bioregion delegation. |
+| Signature scheme broken (EC or lattice) | `AuthScheme` + user-initiated rotation to a `ScriptVerifier` (1.11.1–1.11.2). Unrevealed key hashes stay safe longer (1.11.5). One-time hash rescue to a pre-committed successor (1.11.4). Does not fix Cardano L1 itself. |
 | Privileged key compromise (founder, oracle, multisig, governance) | **Eliminated in the target** by having no such keys. **Present today** (1.10). Any of those keys is a single point of capture until removed. |
 
 ### 1.10 Legacy admin / committee / steward / founder / oracle hooks in today's repo (remove or refactor before mainnet)
@@ -416,9 +436,107 @@ Read at `main` `053ecd56`. Not compiled, not tested. These conflict with 0.0. Th
 | `validators/asset_impact.ak` | `CorrectImpacts { governance_approval }` via `governance_contract`. | Governance correction power | Append-only corrections by the original attester, or stake-ratified. |
 | `validators/land_rights.ak` | `verify_governance_approval(...)` on some paths. Land stewardship requires Verified+ (`can_steward_land`). | Governance gate (the level check is self-limiting and can stay) | Remove the governance path. |
 | `validators/isotope.ak` | `IsotopeConfig.labs: List<AssetName>` (licensed converters). **Also:** `signer_is_lab` returns true if *any* signer exists and `labs` is non-empty. It does not check the signer is a listed lab. | Allowlisted operator set, plus what looks like a check bug (unverified) | Licensed-facility attestation via the `control.ak` `ControlAttest` pattern bound to the signer. Fix the check. |
+| `lib/ultralife/types.ak` `PnftDatum.owner`, `validators/pnft.ak`, `validators/recovery.ak` `RotateKey` | Owner is a fixed Ed25519 `VerificationKeyHash`. Rotation only to another Ed25519 hash. | Single hardcoded signature scheme (1.11) | Successor pNFT policy with `AuthScheme` owner + user-signed `BridgeToSuccessor` (1.11.3). |
 | `validators/ubi.ak` | `FundPool` / `CloseCycle` lean on treasury/governance roles (`UbiConfig.treasury`). | Treasury role | Formula funding from fees. Permissionless close after window. |
 
 Before mainnet, every row needs either removal or a cross-vendor-reviewed refactor. That needs its own PR with an honesty block, cross-vendor review, and Ryan's merge.
+
+### 1.11 Crypto-agility: key rotation, verifier upgrade, hash-based fallback, minimal key exposure
+
+Added 2026-11-29 at Ryan's direction (via Cofounder). It follows the MIT CSAIL Lattice Frontier Workshop / Cryptography Incident Review Group news as relayed. **This spec has not reviewed those materials and makes no claim about any specific cryptographic break.** The design goal: no single signature assumption is hardcoded forever. Every upgrade is **user-initiated** (0.0). No admin, committee, or forced migration.
+
+#### 1.11.1 `AuthScheme`: no hardcoded signature type in vault datums
+
+`DelegationDatum.owner` and `.delegate` are `AuthScheme` values, not raw `VerificationKeyHash` (1.3). Proposed, unverified Aiken:
+
+```aiken
+pub type AuthScheme {
+  /// Today's default. Satisfied when the key hash is in tx.extra_signatories.
+  /// Cardano L1 checks the Ed25519 witness; the script sees only the 28-byte hash.
+  Ed25519KeyHash(VerificationKeyHash)
+  /// Opt-in script-based verifier. Satisfied when a stake script with this hash runs in
+  /// the same tx (a zero-ADA withdrawal: tx.withdrawals has Script(h)) and its own logic
+  /// checks the credential. This is how a future verifier (hash-based, or anything Plutus
+  /// gains later) plugs in without changing this validator.
+  ScriptVerifier(ScriptHash)
+  /// Reserved for future schemes. This script always FAILS on it (fail closed).
+  /// Only a successor script hash, opted into by the user, can give it meaning.
+  Reserved { tag: Int, payload: ByteArray }
+}
+
+pub fn auth_ok(tx: Transaction, s: AuthScheme) -> Bool {
+  when s is {
+    Ed25519KeyHash(k) -> list.has(tx.extra_signatories, k)
+    ScriptVerifier(h) -> pairs.has_key(tx.withdrawals, Script(h))
+    Reserved { .. } -> False
+  }
+}
+```
+
+Every `owner` / `delegate` check in 1.4–1.5 becomes `auth_ok(tx, datum.owner)` / `auth_ok(tx, datum.delegate)`.
+
+The owner-pNFT binding in 1.4 step 4 becomes: `Ed25519KeyHash(k)` must equal `PnftDatum.owner`, or, for `ScriptVerifier`, the pNFT's own owner field must name the same verifier. Today's `PnftDatum.owner` is a `VerificationKeyHash`, so only the Ed25519 arm can bind until `pnft.ak` changes (see 1.11.3).
+
+**Rescue commitment** (optional field `rescue: Option<RescueCommit>`, see 1.11.4) is added to `DelegationDatum`.
+
+#### 1.11.2 User-initiated rotation and migration redeemers
+
+Added to `DelegationRedeemer` (1.3):
+
+| Redeemer | Who | Effect |
+|----------|-----|--------|
+| `RotateOwnerKey { new_owner: AuthScheme }` | `auth_ok(owner)` (the user's current owner credential) | Continuing output identical except `owner`. `nonce + 1`. The portal prompts this after every owner-signed spend (1.11.5). |
+| `RotateDelegateKey { new_delegate: AuthScheme }` | `auth_ok(owner)` | Swaps the agent hot key. Spend counters are kept. `nonce + 1`. |
+| `Migrate { successor: ScriptHash }` | `auth_ok(owner)` | Burns this vault's state token and sends the funds to the user-chosen successor script. A successor ratified in the stake-consensus registry (0.0) is shown as "recommended." **Nobody else can migrate a user's vault.** |
+| `Rescue { preimage: ByteArray }` | Anyone holding the preimage | One-time. Only to the pre-committed successor (1.11.4). |
+
+The delegate can never call any of these. The allowlist check (1.4 step 5) excludes them, and they also check `auth_ok(owner)` directly.
+
+#### 1.11.3 Same requirement for `pnft.ak` and `recovery.ak` (legacy gap)
+
+- `PnftDatum.owner` (`lib/ultralife/types.ak`) is a fixed `VerificationKeyHash`. `pnft.ak` checks `list.has(tx.extra_signatories, datum.owner)` everywhere.
+- `recovery.ak` `RotateKey { new_owner: VerificationKeyHash }` rotates only to another Ed25519 key hash.
+- So the pNFT layer today **is** hardcoded to one signature scheme. Target:
+  - A successor pNFT policy whose owner field is an `AuthScheme`.
+  - A user-signed one-way `BridgeToSuccessor` path: burn the old pNFT, mint under the successor policy with the same `pnft_id`, `level`, and `bioregion`. No re-verification or re-onboarding.
+  - Target validators must accept the successor policy through the stake-ratified registry, not an admin.
+- Added to the legacy list (1.10). **Not designed in code, not compiled.**
+
+#### 1.11.4 Hash-based fallback (SLH-DSA / SPHINCS+ and near-term hash commitments)
+
+**Why hash-based:**
+- Ed25519 (and P-256) rest on elliptic-curve discrete log, which a large quantum computer breaks with Shor's algorithm.
+- ML-DSA / Dilithium rest on lattice problems. They are believed quantum-resistant, but they are a newer assumption, and a lattice cryptanalysis result would hit them.
+- SLH-DSA (FIPS 205, from SPHINCS+) relies only on the security of the hash function (preimage and second-preimage resistance), the most conservative assumption available. That makes it the hedge against both EC and lattice failures.
+
+**Honest Cardano constraints today:**
+- L1 key witnesses, and therefore `tx.extra_signatories`, are **Ed25519 only**.
+- Plutus V3 has no SLH-DSA, ML-DSA, or P-256 verify builtin. Aiken stdlib v3.0.0 exposes `verify_ed25519_signature`, secp256k1 ECDSA and Schnorr, and the hashes `blake2b_224`, `blake2b_256`, `sha2_256`, `sha3_256`, `keccak_256`.
+- SLH-DSA signatures are about 7.8 KB (smallest, SHA2-128s) to about 49.8 KB (SHAKE/SHA2-256f). Cardano's `maxTxSize` protocol parameter is 16,384 bytes. The large parameter sets cannot fit at all. The smallest set might fit only alone in a tx, and verifying it in pure Plutus (thousands of hash calls) likely exceeds the per-tx ExUnit budget.
+- So **full SLH-DSA on L1 is not practical** until Cardano adds native post-quantum witnesses or verify builtins. **None of these figures are benchmarked here** (signature sizes are from the FIPS 205 parameter sets; tx limit from current mainnet protocol parameters as generally documented, not re-queried today).
+
+**Near-term (current Plutus V3 hash primitives; NOT verified, NOT benchmarked):**
+- **Rescue commitment (recommended first).** At vault setup the user's own key stores `rescue = Some(RescueCommit { commitment, successor })`, where `commitment = blake2b_256(preimage ‖ successor ‖ new_owner_hash)`. The preimage is kept offline (paper or hardware). If Ed25519 is threatened before an L1 fix, the user submits `Rescue { preimage }`. The script checks the hash and moves the funds **only** to the pre-committed `successor` script, with owner `new_owner_hash`.
+  - A mempool front-runner who sees the preimage gains nothing, because the destination is fixed inside the commitment.
+  - One-time: the field is cleared after use.
+  - Cost: one `blake2b_256` call plus output checks (cheap, not measured).
+- **WOTS+ / few-time Merkle signatures (optional, R&D).** A W-OTS+ signature (n = 32, w = 16) is about 2.1 KB and needs up to about 1,000 hash calls to verify. It might fit a `ScriptVerifier` stake script for a one-time emergency rotation. A Merkle root over several one-time keys gives a few uses. **Size and ExUnits not measured. Treat as unproven.**
+- **Limits, stated plainly:** if Ed25519 is broken at scale, Cardano L1 itself has a problem (every key-witnessed address). The commitment only protects UTxOs whose public key was never revealed (1.11.5), and only while L1 still enforces Plutus script logic. It does not fix L1.
+
+**Long-term:** when Cardano L1 / Plutus exposes post-quantum or hash-based witness or verify primitives (a Cardano hard fork; outside UltraLife's control), deploy a native SLH-DSA verifier as a new immutable `ScriptVerifier` stake script hash. Users opt in with `RotateOwnerKey { new_owner: ScriptVerifier(slh_dsa_verifier) }`. No admin and no forced migration.
+
+#### 1.11.5 Minimized public-key exposure on high-value vaults
+
+- **What Cardano reveals:** an address and `extra_signatories` carry only `blake2b_224(pubkey)` (the `VerificationKeyHash`). The **public key** appears on chain only in the vkey witness when that key signs. A key that has never signed is exposed only as a hash. That holds up against Shor-style attacks, which need the public key.
+- **Delegation helps directly.** In a delegated tx (1.4) the **delegate** signs and the owner's pNFT is only a reference input. The owner's public key is not revealed. So routine activity keeps the high-value owner key hidden.
+- **Caveat today:** every direct pNFT-gated action in `work_auction` / `ubi` / `bioregion` puts `PnftDatum.owner` in `extra_signatories`, which reveals that key. Recommendation: keep high-value funds in a vault whose owner credential is a **separate** key from any key used for day-to-day signing. Or rotate after use (below).
+- **Rules for the portal and operations:**
+  1. **Per-user UTxO isolation.** One vault UTxO (plus optional shards) per user, holding only that user's funds. Never a shared omnibus vault. The portal refuses to build a tx that pools users.
+  2. **Routine through capped delegates.** Small balance, per-tx and window caps, expiry (1.3). The delegate key is the one that gets exposed.
+  3. **Rotate on every owner-signed spend.** After any tx the user's owner key signs, the portal auto-prompts `RotateOwnerKey` to a fresh, never-used key hash, ideally in the same tx. A key whose public key has been revealed is marked "exposed" in the identity card. The indexer checks for its witness on chain.
+  4. **Never reuse an owner key hash across vaults.**
+  5. **Optional rescue commitment** (1.11.4) on high-value vaults.
+- These rules depend on wallet support for fresh keys (HD derivation in CIP-30 wallets or hardware). **Not tested.**
 
 ---
 
@@ -506,6 +624,14 @@ On preprod, Ryan acts as an ordinary test requester with his own pNFT. That is a
   - **Identity / high value** (red border, owner-only, typed confirmation, never auto-signed): register or transfer residency, the user's own land/commons rights changes, the user's own pNFT upgrades, and the user's own delegation policy changes. There is **no** governance-vote, steward, or admin zone: the portal exposes no protocol-privileged actions. Legacy governance/steward redeemers (1.10) are hidden and refused by the decoder.
 - The portal labels the zone from the **decoded redeemer constructor and script hash**, not from the envelope's `action` string.
 
+**Key hygiene in the portal (1.11.5):**
+- After any owner-signed tx, prompt `RotateOwnerKey` to a fresh key hash (in the same tx when the wallet can derive one).
+- Show each owner key as "unrevealed" or "exposed" (public key seen in an on-chain witness).
+- Refuse to build txs that pool several users into one vault (no omnibus vaults).
+- Default routine actions to the capped delegate.
+- Offer an optional rescue-commitment setup with an offline preimage backup.
+- `Migrate` and `Rescue` are in the identity / high-value zone, signed with the user's own key, never auto-signed.
+
 ### 2.4 Mode B: Preprod CLI / hardware signer
 
 For headless or hardware signing without `WALLET_SEED_PHRASE` on any agent box:
@@ -544,8 +670,8 @@ Options:
 | **1c** | Path 1B zero-wallet bridge on preprod: PRF-derived client key first, gated KMS/enclave signer as fallback, with custody disclosure, backup passkey, and recovery codes. Low-value routine actions only. | Bridge reviewed cross-vendor (identity + keys). Custody wording signed off by Ryan (public copy). |
 | **1b** | UBI + bioregion chain builders (unsigned only): `ClaimUBI`, residency read, `records.PostRecord` engagement. Portal eligibility + identity panels. | One real preprod `ClaimUBI` by a non-Basic pNFT with bioregion set, signed by the claimant's own key, hash recorded. Until then UBI is labeled not live. |
 | **2** | `validators/delegation_policy.ak` + `lib/ultralife/delegation.ak`. `authorized()` wired into `work_auction`, `ubi.ClaimUBI`, `records.PostRecord`, `commons.RecordExtraction`, land access-fee. User-own-key paths untouched. No admin path added. Aiken property tests: caps, window rollover, expiry, revoke, allowlist, UBI redirect attempt, residency attempt by delegate, Basic owner. One capped burner hot key on preprod, separate from the standing Grok bot. | **Cross-vendor review (Claude + Grok) required before merge** (identity + chain + payments). Ryan merges (repo gate only). Red-team pass per `docs/MORNING_PREPROD.md`. |
-| **2.5** | **Remove or refactor every legacy hook in 1.10** (founder keys, oracle-key sets, multisig, governance, steward gates). Build the immutable stake-weighted tally + successor-script registry (0.0). Lock reference scripts at an always-fail address. | Each refactor gets its own PR with an honesty block and cross-vendor review. A grep of deployed params shows no admin/founder/committee keys. |
-| **3** | DID / VC / DNA-oracle layer (keyless or stake-bonded attesters, no fixed oracle keys) on top of 0.3 accounts and existing pNFTs (0.3.4), no re-onboarding. On-chain passkey authority R&D (C1/C4). External security audit of delegation, portal, and any Path 1B signer. | Audit report. Ryan signs the repo merge and one-time deployment tx, which gives him **no on-chain authority afterward**. No mainnet before Phases 0–2.5 are done with real preprod hashes. |
+| **2.5** | **Remove or refactor every legacy hook in 1.10** (including the hardcoded Ed25519 `PnftDatum.owner` → `AuthScheme` successor policy + `BridgeToSuccessor`). Ship `AuthScheme`, `RotateOwnerKey` / `RotateDelegateKey` / `Migrate`, and the one-time rescue commitment, with Aiken property tests and **measured ExUnits and tx size**. WOTS+ `ScriptVerifier` stays R&D unless benchmarks fit. Legacy hooks to remove: founder keys, oracle-key sets, multisig, governance, steward gates. Build the immutable stake-weighted tally + successor-script registry (0.0). Lock reference scripts at an always-fail address. | Each refactor gets its own PR with an honesty block and cross-vendor review. A grep of deployed params shows no admin/founder/committee keys. |
+| **3** | Native SLH-DSA / SPHINCS+ `ScriptVerifier` as an opt-in new script hash, **only after** Cardano L1 / Plutus adds post-quantum or hash-based witness or verify primitives (outside UltraLife's control). DID / VC / DNA-oracle layer (keyless or stake-bonded attesters, no fixed oracle keys) on top of 0.3 accounts and existing pNFTs (0.3.4), no re-onboarding. On-chain passkey authority R&D (C1/C4). External security audit of delegation, portal, and any Path 1B signer. | Audit report. Ryan signs the repo merge and one-time deployment tx, which gives him **no on-chain authority afterward**. No mainnet before Phases 0–2.5 are done with real preprod hashes. |
 
 Standing rules for every phase: honesty block on every PR (Tested / CI / NOT verified). No invented tx, DNA, or evidence hashes. Secrets in env only. Ads stay off.
 
@@ -559,3 +685,4 @@ Standing rules for every phase: honesty block on every PR (Tested / CI / NOT ver
 4. Should `ReleasePayment` ever be delegated, or stay requester's own key + auto-release only?
 5. Stake-consensus design: which stake counts (ULTRA, ADA delegated to bioregion pools, validator bond), quorum and threshold, and anti-concentration measures.
 6. What replaces the fixed DNA-oracle key set for `Standard` without any privileged keys?
+7. Should the rescue commitment be default-on for vaults above a size threshold, and what threshold?
