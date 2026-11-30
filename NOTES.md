@@ -498,3 +498,21 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
   - service/src/mcp/plant-tools.ts: post_merkle_root returns a JSON intent, not tx CBOR.
   - Portal copy on main mentions a "ZK provenance shard" for Standard. This spec does not define one.
 - Status: spec only. Nothing compiled, tested or deployed. No anchor tx on preprod. No ExUnits, size or min-ADA measured. All examples are synthetic (no PII). Open questions Q1-Q9 for Ryan via UL Chief of Staff (Basic vs Standard+ anchoring, encoding, storage default, aggregators day 1, records.ak fix vs deprecate, pinning, living-person cutoff, counsel review, portal copy). Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-29 7:42 PM PT UP-3 provenance_anchor v1 + records/memory fixes (branch grok-bot/provenance-anchor-v1)
+- Cut from main 856300d (PR #22 merged). Requested by Ryan via Cofounder. Not merged; Ryan signs merges.
+- Spec: docs/PROVENANCE_ROLLUP_SPEC.md now has a "Locked Decisions (Ryan, 2026-11-29)" section: the provenance-only / rating = provenance (not reviews) invariant, all nine locked defaults (Q1-Q9 closed), and v1 implementation notes.
+- Code: lib/ultralife/provenance.ak (types, tagged HashAlg, AuthScheme, domain-separated leaf/node hashing, verify_inclusion_proof, merkle_root) and validators/provenance_anchor.ak (OpenStream / BurnStream mint; Anchor / RotateAuth / Migrate / CloseStream spend). Basic pNFTs can open and anchor their own stream. No admin, curator, or committee key.
+- Fixes: records.ak (RecordAuth threshold signatures on PostRecord / RevealRecord, issuer signature on AttestControl, every spend path bound to the spent datum kind, Plant / Attest outputs must be at the records script address, PostMerkleRoot always fails). memory.ak find_interpreter now requires the pnft_policy token.
+- Copy: "ZK provenance shard" removed from the portal Standard card. post_merkle_root marked deprecated in service/ and node/ tools, llms.txt, AGENTS.md.
+- Tested: aiken check and aiken build with Aiken v1.1.23 (counts in the PR honesty block). NOT verified: preprod deploy, on-chain ExUnits / tx size / min-ADA, portal runtime, TypeScript type-check of the node/ and service/ edits, cross-vendor review. CI still pins Aiken 1.1.21 (separate fix). Labor loop not live. No mainnet.
+
+## 2026-11-29 8:10 PM PT UP-3.1 Gemini PR #23 audit fixes (branch grok-bot/provenance-anchor-v1)
+- Gemini audit of PR #23: Conditional NO-GO until 5 blockers fixed, then GO. Not merged; Ryan signs merges.
+- B1 records.ak: CreateRecord requires datum == None (cannot spend Record / AvatarStats / BioregionStats / Plant / Attest).
+- B2: soft-cast (`if data is d: Type`) in memory.find_interpreter, provenance pnft_owner_of / head_carried_to, records find_plant / attest_written; find_interpreter also filters by extra_signatories.
+- B3 provenance.ak: leaf_hash includes length-prefixed domain_tag (Custom tags no longer collide); derive_stream_id uses a CBOR tuple.
+- B4 RotateAuth: requires pnft_owner_of; auth by current owner or recovered pNFT owner; Ed25519 new owner must equal pnft_owner; updates prev_anchor and anchored_at (seq unchanged).
+- B5 Migrate fail-closed in v1 (successor script was not executed; typo hashes would brick the stream).
+- Should-fixes: reject empty_root when leaf_count > 0; monotonic anchored_at; re-check PnftDatum.owner on Anchor; records get_slot requires a finite interval; single own-script input on Post/Reveal/Attest; CI Aiken pin 1.1.21 → 1.1.23; portal honesty copy from fix/portal-honesty-zk-copy with "Once live, provenance only…"; stale open-question phrases in the spec body pointed at Locked Decisions.
+- Status: unit-tested only after this patch. Not deployed. No preprod anchor txs. pnft.ak unique asset-name fix still a pre-deploy gate. memory.ak MarkEmergence/Archive spend-binding deferred.

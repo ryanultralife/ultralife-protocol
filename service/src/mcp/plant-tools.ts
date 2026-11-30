@@ -18,7 +18,7 @@ export const PLANT_TOOLS: Tool[] = [
   ),
   tool("post_record", "Hash a plant record. No PII in public fields.", ["schema", "collective", "bioregion", "subject", "payload"]),
   tool("reveal_record", "schema=Reveal. No plaintext argument.", ["recordId"]),
-  tool("post_merkle_root", "L1 merkle root. Payload stays off chain.", ["root"]),
+  tool("post_merkle_root", "DEPRECATED. records.ak PostMerkleRoot always fails on chain. Provenance roots go to provenance_anchor.ak Anchor (builder not built yet).", ["root"]),
   tool("attest_control", "Live ControlAttest for a restricted lot or task.", ["cred", "subject", "destPolicy"]),
   tool("presale_grant", "WorkTicket. Does not mint the $20M as ULTRA.", ["account", "units", "price"]),
   tool("presale_offtake", "Offtake claim. Junior unless senior=true.", ["sku", "qty"]),
@@ -39,6 +39,11 @@ const SCRIPTS: Record<string, string[]> = {
 };
 
 export function plantUnsigned(name: string, args: Record<string, unknown>) {
+  if (name === "post_merkle_root") {
+    throw new Error(
+      "post_merkle_root is deprecated: records.ak PostMerkleRoot always fails on chain. Use provenance_anchor.ak Anchor. No unsigned anchor builder exists yet.",
+    );
+  }
   if (name === "presale_grant" && Number(args.units) <= 0) {
     throw new Error("units must be positive. Do not mark thin ULTRA as the raise.");
   }

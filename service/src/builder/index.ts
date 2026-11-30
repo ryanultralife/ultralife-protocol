@@ -35,7 +35,12 @@ import type {
   VerificationMethod,
 } from '../types/index.js';
 import { UltraLifeIndexer } from '../indexer/index.js';
-import { buildWorkAuctionUnsigned, laborGate } from './work-auction.js';
+import {
+  buildWorkAuction,
+  type WorkAuctionAction,
+  type WorkAuctionBuildResult,
+  type WorkAuctionCtx,
+} from './work-auction.js';
 
 // =============================================================================
 // DATUM/REDEEMER SCHEMAS (for Lucid's Data.to/from)
@@ -1017,77 +1022,72 @@ export class UltraLifeTxBuilder {
   // WORK AUCTION (unsigned Mesh txs; no local JSON live path)
   // ===========================================================================
 
-  async buildPostJob(params: Record<string, unknown>): Promise<{ tx?: unknown; summary: TxSummary; unsigned?: object }> {
-    const level = String(params.pnftLevel || params.level || '');
-    const gate = laborGate(level);
-    if (gate) throw new Error(gate);
-    const result = await buildWorkAuctionUnsigned('post_job', params, {
-      network: this.config.network,
-      blockfrostApiKey: this.config.blockfrostApiKey,
-      walletAddress: String(params.user_address || params.userAddress || ''),
-      contracts: this.config.contracts as any,
-      referenceScripts: { work_auction: (this.config.referenceScripts as any)?.work_auction },
-    });
-    if (result.blocker) throw new Error(result.blocker);
+  private workAuctionCtx(): WorkAuctionCtx {
     return {
-      unsigned: result,
-      summary: {
-        action: 'Post Job',
-        description: 'UNSIGNED CreateRequest — Ryan must sign on preprod',
-        costs: { ada: '~2.5 ADA' },
+      lucid: this.lucid,
+      config: this.config,
+      indexer: this.indexer,
+      getRefScriptUtxo: (name: string) => {
+        const known = name as keyof UltraLifeConfig['referenceScripts'];
+        if (!(known in this.config.referenceScripts)) {
+          return Promise.reject(new Error(`Unknown reference script: ${name}`));
+        }
+        return this.getRefScriptUtxo(known);
       },
+      findPnftUtxo: (pnftId: string) => this.findPnftUtxo(pnftId),
     };
   }
 
-  async buildBid(params: Record<string, unknown>): Promise<{ tx?: unknown; summary: TxSummary; unsigned?: object }> {
-    const level = String(params.pnftLevel || params.level || '');
-    const gate = laborGate(level);
-    if (gate) throw new Error(gate);
-    const result = await buildWorkAuctionUnsigned('bid', params, {
-      network: this.config.network,
-      blockfrostApiKey: this.config.blockfrostApiKey,
-      walletAddress: String(params.user_address || params.userAddress || ''),
-      contracts: this.config.contracts as any,
-      referenceScripts: { work_auction: (this.config.referenceScripts as any)?.work_auction },
-    });
-    if (result.blocker) throw new Error(result.blocker);
-    return { unsigned: result, summary: { action: 'Bid', description: 'UNSIGNED SubmitBid — Ryan must sign', costs: { ada: '~2 ADA' } } };
+  private async buildWorkAuctionAction(
+    action: WorkAuctionAction,
+    params: Record<string, unknown>,
+    summary: TxSummary,
+  ): Promise<{ tx?: unknown; summary: TxSummary; unsigned?: WorkAuctionBuildResult }> {
+    const result = await buildWorkAuction(this.workAuctionCtx(), action, params);
+    if (result.status === 'BLOCKED') {
+      throw new Error(result.missing.join('; ') || `Work auction ${action} blocked`);
+    }
+    return { unsigned: result, summary };
   }
 
-  async buildAcceptBid(params: Record<string, unknown>) {
-    const result = await buildWorkAuctionUnsigned('accept_bid', params, {
-      network: this.config.network,
-      blockfrostApiKey: this.config.blockfrostApiKey,
-      walletAddress: String(params.user_address || ''),
-      contracts: this.config.contracts as any,
-      referenceScripts: { work_auction: (this.config.referenceScripts as any)?.work_auction },
+  async buildPostJob(params: Record<string, unknown>): Promise<{ tx?: unknown; summary: TxSummary; unsigned?: WorkAuctionBuildResult }> {
+    return this.buildWorkAuctionAction('post_job', params, {
+      action: 'Post Job',
+      description: 'UNSIGNED CreateRequest — Ryan must sign on preprod',
+      costs: { ada: '~2.5 ADA' },
     });
-    if (result.blocker) throw new Error(result.blocker);
-    return { unsigned: result, summary: { action: 'Accept Bid', description: 'UNSIGNED AcceptBid escrow lock', costs: { ada: '~2 ADA' } } };
   }
 
-  async buildSubmitWork(params: Record<string, unknown>) {
-    const result = await buildWorkAuctionUnsigned('submit_work', params, {
-      network: this.config.network,
-      blockfrostApiKey: this.config.blockfrostApiKey,
-      walletAddress: String(params.user_address || ''),
-      contracts: this.config.contracts as any,
-      referenceScripts: { work_auction: (this.config.referenceScripts as any)?.work_auction },
+  async buildBid(params: Record<string, unknown>): Promise<{ tx?: unknown; summary: TxSummary; unsigned?: WorkAuctionBuildResult }> {
+    return this.buildWorkAuctionAction('bid', params, {
+      action: 'Bid',
+      description: 'UNSIGNED SubmitBid — Ryan must sign',
+      costs: { ada: '~2 ADA' },
     });
-    if (result.blocker) throw new Error(result.blocker);
-    return { unsigned: result, summary: { action: 'Submit Work', description: 'UNSIGNED SubmitWork — evidence required, no demo hash', costs: { ada: '~2 ADA' } } };
   }
 
-  async buildReleasePayment(params: Record<string, unknown>) {
-    const result = await buildWorkAuctionUnsigned('release_payment', params, {
-      network: this.config.network,
-      blockfrostApiKey: this.config.blockfrostApiKey,
-      walletAddress: String(params.user_address || ''),
-      contracts: this.config.contracts as any,
-      referenceScripts: { work_auction: (this.config.referenceScripts as any)?.work_auction },
+  async buildAcceptBid(params: Record<string, unknown>): Promise<{ tx?: unknown; summary: TxSummary; unsigned?: WorkAuctionBuildResult }> {
+    return this.buildWorkAuctionAction('accept_bid', params, {
+      action: 'Accept Bid',
+      description: 'UNSIGNED AcceptBid escrow lock',
+      costs: { ada: '~2 ADA' },
     });
-    if (result.blocker) throw new Error(result.blocker);
-    return { unsigned: result, summary: { action: 'Release Payment', description: 'UNSIGNED ReleasePayment (escrow must be Verified)', costs: { ada: '~2 ADA' } } };
+  }
+
+  async buildSubmitWork(params: Record<string, unknown>): Promise<{ tx?: unknown; summary: TxSummary; unsigned?: WorkAuctionBuildResult }> {
+    return this.buildWorkAuctionAction('submit_work', params, {
+      action: 'Submit Work',
+      description: 'UNSIGNED SubmitWork — evidence required, no demo hash',
+      costs: { ada: '~2 ADA' },
+    });
+  }
+
+  async buildReleasePayment(params: Record<string, unknown>): Promise<{ tx?: unknown; summary: TxSummary; unsigned?: WorkAuctionBuildResult }> {
+    return this.buildWorkAuctionAction('release_payment', params, {
+      action: 'Release Payment',
+      description: 'UNSIGNED ReleasePayment (escrow must be Verified)',
+      costs: { ada: '~2 ADA' },
+    });
   }
 
   // ===========================================================================

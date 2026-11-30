@@ -206,16 +206,15 @@ function parseImpacts(wa: WaDatums, raw: unknown): unknown[] {
 }
 
 function networkOf(ctx: WorkAuctionCtx): string {
-  return String(
-    (ctx.config as { network?: string }).network || process.env.NETWORK || 'preprod'
-  ).toLowerCase();
+  return ctx.config.network;
 }
 
-function contractsOf(ctx: WorkAuctionCtx): Record<string, string> {
-  return ((ctx.config as { contracts?: Record<string, string> }).contracts || {}) as Record<
-    string,
-    string
-  >;
+function workAuctionScriptAddress(ctx: WorkAuctionCtx): string {
+  return ctx.config.contracts.work_auction;
+}
+
+function contractsOf(ctx: WorkAuctionCtx) {
+  return ctx.config.contracts;
 }
 
 function blockfrostKey(ctx: WorkAuctionCtx): string {
@@ -269,14 +268,11 @@ function collectBaseMissing(ctx: WorkAuctionCtx, action: string): string[] {
   if (!ctx.lucid) {
     missing.push('Transaction builder not initialized (Lucid + preprod Blockfrost)');
   }
-  const contracts = contractsOf(ctx);
-  const scriptAddr = contracts.work_auction || contracts.workAuction || '';
+  const scriptAddr = workAuctionScriptAddress(ctx);
   if (!scriptAddr || scriptAddr.includes('TODO')) {
     missing.push('work_auction script address (config.contracts.work_auction)');
   }
-  const refs = (ctx.config as { referenceScripts?: Record<string, { txHash?: string }> })
-    .referenceScripts;
-  const ref = refs?.work_auction || refs?.workAuction;
+  const ref = ctx.config.referenceScripts.work_auction;
   if (!ref?.txHash) {
     missing.push('work_auction reference script (config.referenceScripts.work_auction)');
   }
@@ -299,7 +295,7 @@ async function tryFactoryUtxo(
   missing: string[]
 ): Promise<UTxO | null> {
   if (!ctx.lucid) return null;
-  const addr = contractsOf(ctx).work_auction || contractsOf(ctx).workAuction;
+  const addr = contractsOf(ctx).work_auction;
   if (!addr) return null;
   try {
     const utxos = await ctx.lucid.utxosAt(addr);
