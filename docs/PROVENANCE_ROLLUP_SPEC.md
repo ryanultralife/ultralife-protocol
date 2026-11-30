@@ -3,7 +3,7 @@
 One provenance commitment layer for UltraLife Protocol. The off-chain graph is canonical. Cardano L1 carries only Merkle-root anchors.
 It covers four claim domains: **Lineage** (genealogy), **Land** (chain of title, traditional claims, land impact), **Work** (`work_auction` evidence), and **Material** (`asset_impact` / `isotope` lot lineage).
 
-Requested by Ryan via Cofounder, 2026-11-29. Branch: `grok-bot/ul-protocol`. Read against `main` @ `3803a60` (2026-11-29, portal PRs #19–#21). `git diff 053ecd56..3803a60` touches **no** file under `validators/`, `lib/`, or `docs/`, so every validator citation below holds at both `053ecd56` and `3803a60`.
+Requested by Ryan via Cofounder, 2026-11-29. Originally drafted on `grok-bot/ul-protocol`, merged to `main` in PR #22 (`856300d`). Updated on `grok-bot/provenance-anchor-v1` (UP-3) with Ryan's locked decisions and the v1 implementation. Read against `main` @ `3803a60` (2026-11-29, portal PRs #19–#21). `git diff 053ecd56..3803a60` touches **no** file under `validators/`, `lib/`, or `docs/`, so every validator citation below holds at both `053ecd56` and `3803a60`.
 
 Companion to `docs/SIGNER_DELEGATION_SPEC.md` (UP-1). Terms used here with the same meaning: `AuthScheme`, `auth_ok`, `authorized()`, `delegation_policy.ak`, "owner" (= one user's own pNFT / vault key), the 0.0 core principle, the 1.10 legacy-hook list, the 1.11 crypto-agility rules, and the Phase 0–3 rollout.
 
@@ -15,12 +15,12 @@ Companion to `docs/SIGNER_DELEGATION_SPEC.md` (UP-1). Terms used here with the s
 
 | Item | Status |
 |------|--------|
-| Status | **Architecture spec only.** Not implemented. Not compiled. Not tested. Not deployed. `validators/provenance_anchor.ak` does **not** exist. No off-chain envelope library, Merkle library, or test vector exists. |
-| Tested | **No.** |
+| Status | **v1 on-chain code exists on branch `grok-bot/provenance-anchor-v1` (UP-3), not merged, not deployed.** `validators/provenance_anchor.ak` + `lib/ultralife/provenance.ak` are written, compiled, and unit-tested with Aiken v1.1.23. No off-chain envelope library, TypeScript Merkle library, unsigned anchor builder, or cross-implementation test vector exists yet. |
+| Tested | **Aiken unit tests only** (`aiken check`, Aiken v1.1.23, stdlib v3.0.0). See the PR honesty block for exact counts. No preprod tx. No ExUnits measured on chain. |
 | CI | **Not run** for this doc. `main` CI was failing on the Aiken install pin (1.1.21 vs `compiler = "v1.1.23"`) as of the UP-1 spec; not re-checked today. |
 | Anchors on preprod | **None.** No provenance anchor tx exists on preprod or mainnet. No tx hash is cited in this doc because none exists. |
 | What exists today | `validators/records.ak` already has `PostRecord`, `RevealRecord`, and `PostMerkleRoot` (schema `MerkleRoot`, "L1 root of a Hydra shift"), with `RecordDatum.commit = blake2b(payload ‖ nonce)` and an optional `seal` (`lib/ultralife/control.ak`). `lib/ultralife/types.ak` has `ContentReference` / `StorageNetwork { IPFS, Arweave, Filecoin, PrivateStorage }`. `service/src/mcp/plant-tools.ts` has a `post_merkle_root` tool. It returns a JSON redeemer intent (`unsigned: true`), **not** tx CBOR. `docs/TX_PRIVACY.md` already sets "Lane 1: commitments on L1" as the only privacy lane in force. |
-| Real code gaps found (unverified; need compile + test) | See 1.3. Main ones: `records.PostRecord` / `PostMerkleRoot` check **no signature**. Their spend paths **ignore the input datum**, so any UTxO at the records address looks spendable by anyone. `memory.ak` `find_interpreter` accepts **any** reference input whose datum decodes as `PnftDatum` and never checks the pNFT policy token. |
+| Real code gaps found (found statically in UP-2; the `records.ak` / `memory.ak` items are patched and unit-tested on `grok-bot/provenance-anchor-v1`, not merged) | See 1.3. Main ones: `records.PostRecord` / `PostMerkleRoot` check **no signature**. Their spend paths **ignore the input datum**, so any UTxO at the records address looks spendable by anyone. `memory.ak` `find_interpreter` accepts **any** reference input whose datum decodes as `PnftDatum` and never checks the pNFT policy token. |
 | Benchmarks | **None.** No ExUnits, tx-size, datum-size, or min-ADA figure here is measured. Every size is an estimate and is labeled as one. |
 | ZK selective disclosure | **Phase 3+, unverified R&D.** Nothing designed in code. |
 | SLH-DSA | Off-chain leaf signatures *could* use SLH-DSA today, because the client verifies them. That is **not tested**. On-chain SLH-DSA is blocked on Cardano L1 primitives (UP-1 1.11.4). |
@@ -29,6 +29,49 @@ Companion to `docs/SIGNER_DELEGATION_SPEC.md` (UP-1). Terms used here with the s
 | Mainnet | **None.** Same gates as UP-1: real preprod hashes, the 1.10 legacy hooks removed, cross-vendor review, and Ryan's sign-off on the repo merge and one-time deployment tx (an operational gate only, per UP-1 0.0). |
 
 ---
+
+## Locked Decisions (Ryan, 2026-11-29)
+
+Relayed by Cofounder on 2026-11-29 after PR #22 merged. These replace open questions Q1–Q9 (7.4). Where an earlier section of this doc says "open question" or "recommended," the locked decision below wins.
+
+### Core invariant: provenance only from verifiable provenance
+
+- **Preprod:** shortcuts are fine to get moving (for example, `Basic` pNFTs anchoring in their own stream, synthetic fixtures, self-batched streams).
+- **Once live (mainnet):** provenance comes **only** from verifiable provenance. No unverified shortcut is counted as provenance. A claim counts only if its leaf is anchored in a stream, its attestor signature verifies against the stream's registered `leaf_signer`, and its citations resolve to the disclosed sources.
+- **Rating = provenance, not reviews.** Reputation and ratings are a **derived view** computed by open client code over verified provenance history: completed work (`Work` claims tied to settled `work_auction` escrows), verified materials (`Material` claims with CoA citations), settled claims (`Resolve` with primary sources), and confirmed lineage. **No subjective star reviews** feed a rating. No validator stores a rating. No curator, committee, or admin key can set, edit, or override one (UP-1 0.0).
+- The chain still never decides truth (1.1). It proves who committed what, and when. The derived view is open source and forkable.
+
+### The nine locked defaults
+
+| # | Was | Locked decision | Where it lands |
+|---|-----|-----------------|----------------|
+| 1 | Q1 level gate | **`Basic` pNFTs can anchor in their own stream**, and can publish `Endorse` / `Contest`, so Preprod works today. Clients show the attestor's level next to every claim. A level never grants power over anyone else. | `provenance_anchor.ak` has no level gate. Tests open and anchor with a `Basic` pNFT. |
+| 2 | Q2 encoding | **Canonical hash format: Plutus Data CBOR** (`serialiseData` / Aiken `cbor.serialise`). JSON-LD is a view only, never hashed. | 2.2. Cross-implementation test vectors still owed (P0). |
+| 3 | Q4 aggregators | **Permissionless aggregators from day 1.** Every leaf carries the original attestor's own signature, so an aggregator cannot forge or re-attribute. | 3.2. Aggregators anchor in their **own** stream. |
+| 4 | Q5 `records.ak` | **Build `provenance_anchor.ak` cleanly and deprecate `PostMerkleRoot` in `records.ak`.** Also patch the missing signature / datum checks in `records.ak` and the pNFT-token check in `memory.ak`. | Done on `grok-bot/provenance-anchor-v1`: `PostMerkleRoot` always fails (constructor kept so `AttestControl` keeps its redeemer index). See "v1 implementation notes" below. |
+| 5 | Q6 pinning | **Defer optional permanent pin UTxOs to v2.** v1 relies on chain history. | No `Pin` path in v1. |
+| 6 | Q3 storage | **IPFS for public blobs. User-held encrypted vault for private / living-person blobs. Zero server custody.** The portal never holds plaintext or keys for private blobs. Arweave is not a v1 default. | 2.3, 5.3. |
+| 7 | Q7 living-person rule | **Cutoff: 110 years without a death record** = treated as living. The portal **hard-blocks** public-tier upload of living-person claims. | Portal / client rule (not built yet). Not enforceable on L1 beyond "no free-text field." |
+| 8 | Q8 counsel | **Counsel review of the GDPR / salted-hash erasure approach is required before any living-person data is allowed on mainnet.** | Mainnet gate. 5.4 stays an engineering note, not legal advice. |
+| 9 | Q9 portal copy | **Remove / reword the unbuilt "ZK provenance shard" portal copy on `main`.** | Done on `grok-bot/provenance-anchor-v1`: the `Standard` card in `portal/components/PortalShell.tsx` now says DNA-verified upgrade is spec only, not offered, and no ZK component is built (Phase 3+ R&D). |
+
+### v1 implementation notes (as built on `grok-bot/provenance-anchor-v1`; differences from 7.1)
+
+Compiled and unit-tested only. **Not deployed. ExUnits, tx size, and min-ADA not measured on chain.**
+
+- **Script parameter:** `pnft_policy: PolicyId` only. No admin, curator, committee, or `delegation_policy` parameter (that validator does not exist yet).
+- **One-shot stream id:** `OpenStream { pnft_id, domain, seed: OutputReference }`. The `seed` UTxO must be spent in the same tx. `stream_id = blake2b_256("ULP/stream/v1" ‖ pnft_id ‖ domain_tag ‖ cbor(seed))`. This replaces the free `stream_nonce` in 2.4 so a stream id can never be minted twice.
+- **OpenStream checks:** exactly one token minted under the policy (`stream_id`, quantity 1); head output at this script with only ADA + that token, no reference script, inline `AnchorDatum`; `seq = 0`, `prev_root = #""`, `prev_anchor = None`; `root` 32 bytes (`empty_root` when `leaf_count = 0`, or an initial batch); `anchored_at` = validity lower bound (finite range, ≤ 1 hour wide); attestor pNFT present as a reference input carrying the authentic `pnft_policy` token with asset name `pnft_id` and `PnftDatum.pnft_id == pnft_id`; `owner == Ed25519KeyHash(PnftDatum.owner)` and that key signs. Any pNFT level, including `Basic`.
+- **`Anchor`:** state-token continuity (exactly one output with the token, at the same address, ADA + token only); `new == old` with only `root`, `leaf_count`, `hash_alg`, `envelope_schema`, `storage_hint`, `seq = old.seq + 1`, `prev_root = old.root`, `prev_anchor = Some(own_ref)`, `anchored_at` changed; `root` 32 bytes; `leaf_count > 0`; `hash_alg` not reserved; attestor pNFT still present (stream stops if the pNFT is burned). Authorized by `auth_ok(owner)` **or** `auth_ok(delegate)`.
+- **Delegate hook (interim):** `AnchorDatum.delegate: Option<AuthScheme>` is set only by the owner (`RotateAuth`). A delegate can call `Anchor` only. This is per-stream and owner-chosen. It is a stand-in until `delegation_policy.ak` (UP-1) exists, and does not add any protocol-wide key.
+- **`RotateAuth { new_owner, new_delegate, new_leaf_signer }`:** owner-only. Merges 7.1's `RotateOwnerKey` and `RotateLeafSigner`. Stream state (root, seq, chain) unchanged. Rotating to `Reserved` is rejected so a stream cannot be bricked.
+- **`Migrate { successor }`:** owner-only. Burns the state token and requires an output at `Script(successor)` carrying the old head datum unchanged. `successor` must differ from this script. No registry check (the stake-ratified registry does not exist).
+- **`CloseStream`:** owner-only. Burns the state token. Past anchors stay in ledger history.
+- **`BurnStream` (mint):** burns only. The spend path of each burned stream checks the owner.
+- **Hashes:** `HashAlg { Blake2b256, Sha2_256, Sha3_256, ReservedHash }`. All three named arms are Plutus V3 builtins in stdlib v3.0.0. Reserved fails closed.
+- **Merkle helpers:** `leaf_hash = H(0x00 ‖ domain_byte ‖ salt(32) ‖ claim_bytes)`, `node_hash = H(0x01 ‖ l ‖ r)`, odd node promoted. `verify_inclusion_proof(alg, root, leaf_count, leaf_index, leaf, path)` forces the path shape from `(leaf_index, leaf_count)`, so a shorter, longer, or wrong-direction path fails. `merkle_root` is a pure parity helper.
+- **`prev_root`** is a `ByteArray` (`#""` at open), not an `Option`.
+- **Known gap carried forward:** `pnft.ak` `verify_single_mint` does not pin the asset name, so two pNFTs could share an asset name. `provenance_anchor` trusts `(pnft_policy, pnft_id)` uniqueness. Fix belongs in a `pnft.ak` PR.
 
 ## Part 1: Scope & Core Alignment
 
@@ -86,7 +129,7 @@ Why not extend `records.ak`:
 
 What we reuse: the `commit` / `prev` / `seal` shape of `RecordDatum`, the "keys are hashes, fail closed" rule from `control.ak`, `ContentReference` / `StorageNetwork` for locators, `auth_ok` / `AuthScheme` and `authorized()` from UP-1.
 
-`records.ak` follow-up (separate PR, separate review): add an owner-signature check to `PostRecord` / `PostMerkleRoot` / `RevealRecord`, bind each path to its own input datum, and require the `Plant` output at the records script address. Or deprecate `PostMerkleRoot` in favor of `provenance_anchor`. Either way it needs its own honesty block and cross-vendor review.
+`records.ak` follow-up: **locked (decision 4) and done on `grok-bot/provenance-anchor-v1`.** `PostRecord` / `RevealRecord` require `RecordAuth` threshold signatures (distinct keys), `AttestControl` requires the issuer's signature, every spend path is bound to the datum kind of the UTxO being spent, `Plant` / `Attest` outputs must sit at the records script address, and `PostMerkleRoot` always fails. Needs cross-vendor review before merge.
 
 ---
 
@@ -157,7 +200,7 @@ A storage locator is never required to verify a disclosed claim. Verification ne
 - `auth_ok(tx, datum.owner)`: the user's own `AuthScheme` credential, **or**
 - `authorized(tx, datum.attestor_pnft, owner, delegation_policy)` from `lib/ultralife/delegation.ak` (UP-1 1.5), with `(provenance_anchor_hash, Anchor constructor index)` in the user's delegation allowlist. So an agent the user delegated to can post routine batch roots. It **cannot** rotate keys, close, or migrate the stream (owner-only, 7.1), and cannot write to any other user's stream.
 - The attestor pNFT is checked as a **reference input carrying the `pnft_policy` token** for `attestor_pnft`. The `memory.ak` gap in 1.3 must not be repeated. Binding: `Ed25519KeyHash(k)` in `owner` must equal `PnftDatum.owner`, re-checked on every anchor so a burned or transferred pNFT stops the stream. Only the Ed25519 arm can bind until the `AuthScheme` successor pNFT exists (UP-1 1.11.3).
-- Level gate: **open question Q1** (Basic vs Standard+). Default in this spec: any pNFT level may anchor in its **own** stream. Rationale: anchoring moves no value and grants no power over anyone, and UP-1 0.0 rule 4 lets a level limit only the user's own actions. Clients still show the attestor's level next to every claim. Note: if Standard+ is required, **nobody can anchor on preprod today**, because only one Basic pNFT exists and `Standard` is blocked on the legacy oracle hook.
+- Level gate: **locked (decision 1): any pNFT level, including `Basic`, may anchor in its own stream.** Rationale: anchoring moves no value and grants no power over anyone, and UP-1 0.0 rule 4 lets a level limit only the user's own actions. Clients still show the attestor's level next to every claim. Note: if Standard+ is required, **nobody can anchor on preprod today**, because only one Basic pNFT exists and `Standard` is blocked on the legacy oracle hook.
 
 **Spend checks (`Anchor`):**
 1. Exactly one continuing output at the script address with the state token. No reference script. No other tokens.
@@ -490,7 +533,7 @@ Attestation record (stored next to the claim, not in the leaf):
 
 Standing rules: honesty block on every PR (Tested / CI / NOT verified). No invented tx, DNA, or evidence hashes. Synthetic fixtures only. Secrets in env only.
 
-### 7.4 Open questions for Ryan (route via UL Chief of Staff; decide before deploy, since rules are immutable after)
+### 7.4 Open questions for Ryan: **all nine locked 2026-11-29** (see "Locked Decisions" at the top). Kept below for the record.
 
 1. **Q1 Level gate:** may `Basic` pNFTs anchor provenance in their own stream (recommended: yes, own stream only, level shown to viewers), or require `Standard+`? If Standard+, nobody can anchor on preprod today. Same question for `Endorse` / `Contest`.
 2. **Q2 Canonical encoding:** Plutus Data / `serialiseData` CBOR as the hashed form (recommended) vs JSON + JCS (RFC 8785)?

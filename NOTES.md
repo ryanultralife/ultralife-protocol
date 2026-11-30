@@ -498,3 +498,11 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
   - service/src/mcp/plant-tools.ts: post_merkle_root returns a JSON intent, not tx CBOR.
   - Portal copy on main mentions a "ZK provenance shard" for Standard. This spec does not define one.
 - Status: spec only. Nothing compiled, tested or deployed. No anchor tx on preprod. No ExUnits, size or min-ADA measured. All examples are synthetic (no PII). Open questions Q1-Q9 for Ryan via UL Chief of Staff (Basic vs Standard+ anchoring, encoding, storage default, aggregators day 1, records.ak fix vs deprecate, pinning, living-person cutoff, counsel review, portal copy). Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-29 7:42 PM PT UP-3 provenance_anchor v1 + records/memory fixes (branch grok-bot/provenance-anchor-v1)
+- Cut from main 856300d (PR #22 merged). Requested by Ryan via Cofounder. Not merged; Ryan signs merges.
+- Spec: docs/PROVENANCE_ROLLUP_SPEC.md now has a "Locked Decisions (Ryan, 2026-11-29)" section: the provenance-only / rating = provenance (not reviews) invariant, all nine locked defaults (Q1-Q9 closed), and v1 implementation notes.
+- Code: lib/ultralife/provenance.ak (types, tagged HashAlg, AuthScheme, domain-separated leaf/node hashing, verify_inclusion_proof, merkle_root) and validators/provenance_anchor.ak (OpenStream / BurnStream mint; Anchor / RotateAuth / Migrate / CloseStream spend). Basic pNFTs can open and anchor their own stream. No admin, curator, or committee key.
+- Fixes: records.ak (RecordAuth threshold signatures on PostRecord / RevealRecord, issuer signature on AttestControl, every spend path bound to the spent datum kind, Plant / Attest outputs must be at the records script address, PostMerkleRoot always fails). memory.ak find_interpreter now requires the pnft_policy token.
+- Copy: "ZK provenance shard" removed from the portal Standard card. post_merkle_root marked deprecated in service/ and node/ tools, llms.txt, AGENTS.md.
+- Tested: aiken check and aiken build with Aiken v1.1.23 (counts in the PR honesty block). NOT verified: preprod deploy, on-chain ExUnits / tx size / min-ADA, portal runtime, TypeScript type-check of the node/ and service/ edits, cross-vendor review. CI still pins Aiken 1.1.21 (separate fix). Labor loop not live. No mainnet.

@@ -381,7 +381,7 @@ const PNFT_IDENTITY_LEVELS = [
     badge: 'Spec Only (Not Live)',
     canTransact: true,
     canClaimUbi: true,
-    requirement: 'One-way SHA-256 non-coding DNA marker hash + ZK provenance shard',
+    requirement: 'DNA-verified upgrade (UpgradeStandard). Protocol spec only, not offered. No ZK component is built (ZK selective disclosure is Phase 3+ R&D).',
     summary:
       'Unlocks full ULTRA settlement, work auctions, 50 ULTRA curve bootstrap grant (spec), and UBI eligibility once assigned to a bioregion.'
   },
