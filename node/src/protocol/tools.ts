@@ -41,7 +41,6 @@ import {
   issueGrant,
   issueOfftake,
   logInteraction,
-  merkleSpine,
   postSpine,
   revealSpine,
   type CredType,
@@ -362,7 +361,7 @@ export const AGENT_TOOLS = [
     type: "function" as const,
     function: {
       name: "post_merkle_root",
-      description: "L1 root of a Hydra shift. Chromatograms stay off L1.",
+      description: "DEPRECATED. records.ak PostMerkleRoot always fails on chain. Use provenance_anchor.ak Anchor (builder not built yet).",
       parameters: {
         type: "object",
         properties: {
@@ -885,17 +884,14 @@ export async function executeTool(
       );
     }
     case "post_merkle_root": {
-      const root = merkleSpine(state.plant, state.slot, {
-        collective: String(args.collective ?? "collective_intec"),
-        bioregion: String(args.bioregion ?? "intec-site"),
-        root: String(args.root ?? ""),
-      });
-      if (!root.ok) return { ok: false, summary: root.error, next: state };
-      return fromEngine(
-        before,
-        await commitPlant(state, "post-merkle-root", ["records.records.spend"], root.plant),
-        `Merkle root ${root.id} on L1.`,
-      );
+      // Deprecated (locked decision 4, 2026-11-29). records.ak PostMerkleRoot
+      // always fails on chain. Provenance roots go to provenance_anchor.ak.
+      return {
+        ok: false,
+        summary:
+          "post_merkle_root is deprecated: records.ak PostMerkleRoot always fails on chain. Use provenance_anchor.ak Anchor. No anchor builder exists yet.",
+        next: state,
+      };
     }
     case "attest_control": {
       const attested = addAttest(state.plant, state.slot, {
