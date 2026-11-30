@@ -476,3 +476,25 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
   - Minimal key exposure: unrevealed key hashes, per-user UTxO isolation (no omnibus vaults), routine activity through capped delegates, rotate the owner key after every owner-signed spend (portal prompt).
   - Legacy gap added to 1.10: PnftDatum.owner and recovery.ak RotateKey are hardcoded Ed25519.
 - Honesty: spec only. Nothing compiled. No ExUnits or tx-size benchmark for any hash-based path. SLH-DSA sizes (~7.8-49.8 KB) vs 16,384-byte maxTxSize are cited, not measured. Rotation not tested. The MIT CSAIL / CIRG materials were not reviewed. No mainnet.
+
+## 2026-11-29 6:13 PM PT UP-2 provenance rollup spec
+- Added: docs/PROVENANCE_ROLLUP_SPEC.md in commit bd59fc4 (https://github.com/ryanultralife/ultralife-protocol/blob/bd59fc4f72fe68cddb2d2eb8faa6d9d88a9ed442/docs/PROVENANCE_ROLLUP_SPEC.md). Requested by Ryan via Cofounder. Read against main 3803a60 (portal PRs #19-#21). validators/, lib/ and docs/ are unchanged since 053ecd56. Same terms as SIGNER_DELEGATION_SPEC.md (AuthScheme, authorized(), 0.0, 1.10, 1.11, Phase 0-3).
+- Recommends: a new validators/provenance_anchor.ak (mint + spend) plus lib/ultralife/provenance.ak, rather than extending records.ak. Design:
+  - One stream head UTxO per attestor pNFT, holding a state token. Each Anchor tx advances it with a 32-byte Merkle root, leaf_count, hash_alg, seq and a prev_root/prev_anchor chain.
+  - The user's own AuthScheme key advances the stream, or a delegate via the delegation_policy allowlist. Rotate, Close and Migrate are owner-only. No admin, curator or committee parameter.
+  - The off-chain graph is canonical. The hashed form is Plutus Data serialiseData CBOR; JSON-LD is a view only.
+  - Tree: salted, domain-separated leaves, H(0x00 || domain_tag || salt || claim), and nodes H(0x01 || l || r). Leaves are sorted, an odd node is promoted, and inclusion proofs are O(log N).
+  - Aggregators are permissionless. Every leaf carries the attestor's own signature, so an aggregator cannot forge claims.
+  - Claims are append-only: Assert, Supersede, Resolve, Endorse, Contest, Retract. Confidence tiers are Confirmed, Likely, TreeOnly and Unverified. Competing hypotheses stay side by side. No on-chain truth or curator.
+  - Zero PII on L1. Per-field salted subtrees allow selective disclosure. Living-person data is encrypted with XChaCha20-Poly1305. Erasing it means deleting the ciphertext, keys and salts. ZK disclosure is Phase 3+.
+  - Leaf signatures can use SLH-DSA off-chain without any Cardano change. This is not tested.
+- Gaps found (unverified, need compile + test):
+  - records.ak: PostRecord, PostMerkleRoot and RevealRecord check no signature.
+  - records.ak: PostRecord, PostMerkleRoot and AttestControl ignore the spent input's datum, so any UTxO at the records address looks spendable by anyone.
+  - records.ak: find_plant accepts a Plant output at any address.
+  - memory.ak: find_interpreter never checks the pNFT policy token (the policy argument is unused), so a forged PnftDatum reference input looks accepted.
+  - asset_impact.ak: AssetHistory.activities grows without bound.
+  - work_auction.ak: evidence_hash has only a non-empty check.
+  - service/src/mcp/plant-tools.ts: post_merkle_root returns a JSON intent, not tx CBOR.
+  - Portal copy on main mentions a "ZK provenance shard" for Standard. This spec does not define one.
+- Status: spec only. Nothing compiled, tested or deployed. No anchor tx on preprod. No ExUnits, size or min-ADA measured. All examples are synthetic (no PII). Open questions Q1-Q9 for Ryan via UL Chief of Staff (Basic vs Standard+ anchoring, encoding, storage default, aggregators day 1, records.ak fix vs deprecate, pinning, living-person cutoff, counsel review, portal copy). Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
