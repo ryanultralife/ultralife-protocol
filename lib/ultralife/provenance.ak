@@ -215,6 +215,9 @@ pub fn leaf_hash(
   claim_bytes: ByteArray,
 ) -> ByteArray {
   expect bytearray.length(salt) == 32
+  // Defensive: a Custom tag outside 1..32 bytes would make len(domain_tag)
+  // ambiguous or overflow the one-byte length prefix. Fail closed.
+  expect domain_ok(domain)
   let dtag = domain_tag(domain)
   let header =
     bytearray.push(#"", 0)
@@ -744,4 +747,55 @@ test auth_ok_ed25519_and_script_verifier() {
     !auth_ok(transaction.placeholder, Ed25519KeyHash(k)),
     !auth_ok(transaction.placeholder, ScriptVerifier(h)),
   }
+}
+
+// ---------- Byte-layout parity vectors (docs/PROVENANCE_ROLLUP_SPEC.md 2.4 / 3.3) ----------
+// Off-chain implementations must reproduce these exact bytes. Values were
+// cross-checked with an independent blake2b-256 implementation.
+
+test parity_leaf_hash_layout_lineage() {
+  // H(0x00 || len(domain_tag)=0x01 || domain_tag=0x01 || salt || claim)
+  let expected =
+    blake2b_256(bytearray.concat(#"000101", bytearray.concat(salt_a, #"aa")))
+  and {
+    leaf_hash(Blake2b256, Lineage, salt_a, #"aa") == expected,
+    expected == #"be5aa0d2a15e3b3625e04887c49a57acef14e04c93222132b8c5a5cfbd8c8ce5",
+  }
+}
+
+test parity_leaf_hash_layout_custom() {
+  // Custom: domain_tag = 0xff || tag, so len prefix = 1 + len(tag).
+  let expected =
+    blake2b_256(
+      bytearray.concat(#"0003ff6162", bytearray.concat(salt_a, #"aa")),
+    )
+  leaf_hash(Blake2b256, Custom { tag: "ab" }, salt_a, #"aa") == expected
+}
+
+test parity_stream_id_cbor_tuple() {
+  // cbor.serialise((pnft_id, domain_tag, seed)) is a Plutus Data list:
+  // 9f | 41 01 | 41 01 | d8799f 41aa 00 ff | ff
+  let seed = OutputReference { transaction_id: #"aa", output_index: 0 }
+  and {
+    cbor.serialise((#"01", domain_tag(Lineage), seed)) == #"9f41014101d8799f41aa00ffff",
+    derive_stream_id(#"01", Lineage, seed) == blake2b_256(
+      bytearray.concat(stream_tag, #"9f41014101d8799f41aa00ffff"),
+    ),
+    derive_stream_id(#"01", Lineage, seed) == #"e4a551704b3ff7549afc6b26c576f8095bac368153f6ae1d6230490455dda3db",
+  }
+}
+
+test leaf_hash_empty_custom_tag_fails() fail {
+  leaf_hash(Blake2b256, Custom { tag: #"" }, salt_a, #"aa") == #""
+}
+
+test leaf_hash_oversized_custom_tag_fails() fail {
+  leaf_hash(
+    Blake2b256,
+    Custom {
+      tag: #"000000000000000000000000000000000000000000000000000000000000000000",
+    },
+    salt_a,
+    #"aa",
+  ) == #""
 }

@@ -163,10 +163,33 @@ validator provenance_anchor(pnft_policy: PolicyId) {
       Migrate { .. } -> {
         fail @"Migrate is disabled in v1; wait for a successor specification"
       }
-      CloseStream -> and {
-          auth_ok(tx, d.owner),
+      // CloseStream is bound to the CURRENT PnftDatum.owner, read from the
+      // authentic pNFT reference input (required, not optional):
+      // - the current pNFT owner must sign, and
+      // - an Ed25519KeyHash stream owner must equal that pNFT owner;
+      //   a ScriptVerifier owner must also pass its own verifier.
+      // So after recovery.ak rotates PnftDatum.owner from k_old to k_new, a
+      // stolen k_old can no longer close (and burn) the stream, even before
+      // the stream's own RotateAuth lands. Omitting the pNFT reference input
+      // fails (expect), so the check cannot be skipped. Trade-off: if the
+      // pNFT is burned, the stream cannot be closed; its head stays on chain
+      // as permanent, read-only history (~min-ADA locked). Off-chain, wallets
+      // should still bundle RotateAuth into the recovery.ak tx so the stream
+      // owner and pNFT owner never diverge.
+      CloseStream -> {
+        expect Some(pnft_owner) = pnft_owner_of(tx, pnft_policy, d.pnft_id)
+        let owner_bound =
+          when d.owner is {
+            Ed25519KeyHash(k) -> k == pnft_owner
+            ScriptVerifier(_) -> auth_ok(tx, d.owner)
+            Reserved { .. } -> False
+          }
+        and {
+          list.has(tx.extra_signatories, pnft_owner),
+          owner_bound,
           quantity_of(tx.mint, own_hash, d.stream_id) == -1,
         }
+      }
     }
   }
 
@@ -323,7 +346,10 @@ fn head_output_ok(out: Output, policy: PolicyId, stream_id: ByteArray) -> Bool {
   assets.without_lovelace(out.value) == assets.from_asset(policy, stream_id, 1) && out.reference_script == None
 }
 
-/// Migrate: the head datum is carried unchanged to the user-chosen successor.
+/// RESERVED FOR v2. Not called by any v1 validator path (Migrate fails
+/// closed in v1). Kept, with its unit tests, as the carry-unchanged check a v2
+/// successor spec is expected to reuse alongside a same-tx successor mint or
+/// Script(successor) withdrawal. Do not wire into v1.
 fn head_carried_to(
   outputs: List<Output>,
   successor: PolicyId,
@@ -1188,4 +1214,114 @@ test burn_stream_rejects_empty_mint() {
     t_script,
     transaction.placeholder,
   )
+}
+
+// ---------- CloseStream after pNFT recovery (race closed) ----------
+// recovery.ak rotates PnftDatum.owner from t_owner (k_old, assumed stolen) to
+// t_new_owner (k_new). The stream head still names Ed25519KeyHash(t_owner).
+
+fn t_pnft_ref_owned_by(owner: ByteArray) -> Input {
+  let base = t_pnft_ref(t_pnft_policy, Basic)
+  Input {
+    ..base,
+    output: Output {
+      ..base.output,
+      datum: InlineDatum(PnftDatum { ..t_pnft_datum(Basic), owner }),
+    },
+  }
+}
+
+fn t_close_tx(
+  old: AnchorDatum,
+  signers: List<ByteArray>,
+  refs: List<Input>,
+) -> Transaction {
+  Transaction {
+    ..t_spend_tx(old, [], t_owner, assets.from_asset(t_script, old.stream_id, -1)),
+    reference_inputs: refs,
+    extra_signatories: signers,
+  }
+}
+
+test close_stream_stale_k_old_after_recovery_fails() {
+  // k_old still matches d.owner, but PnftDatum.owner is now k_new.
+  let old = t_old()
+  !t_spend(old, CloseStream, t_close_tx(old, [t_owner], [t_pnft_ref_owned_by(t_new_owner)]))
+}
+
+test close_stream_without_pnft_reference_fails() fail {
+  // Dropping the pNFT reference input cannot skip the owner check.
+  let old = t_old()
+  t_spend(old, CloseStream, t_close_tx(old, [t_owner], []))
+}
+
+test close_stream_forged_pnft_reference_fails() fail {
+  // A PnftDatum naming k_old on a UTxO without the pNFT policy token is ignored.
+  let old = t_old()
+  t_spend(
+    old,
+    CloseStream,
+    t_close_tx(old, [t_owner], [t_pnft_ref(t_other, Basic)]),
+  )
+}
+
+test close_stream_k_new_without_rotate_fails() {
+  // k_new must RotateAuth first (or in the same recovery bundle); the stale
+  // Ed25519 stream owner no longer matches anyone who can sign for it.
+  let old = t_old()
+  !t_spend(old, CloseStream, t_close_tx(old, [t_new_owner], [t_pnft_ref_owned_by(t_new_owner)]))
+}
+
+test close_stream_k_new_after_rotate_ok() {
+  let old = t_old()
+  let pnft_new = t_pnft_ref_owned_by(t_new_owner)
+  // 1. RotateAuth by the recovered pNFT owner (k_new).
+  let rotated =
+    AnchorDatum {
+      ..old,
+      owner: Ed25519KeyHash(t_new_owner),
+      delegate: None,
+      leaf_signer: Ed25519Leaf { pk_hash: t_other },
+      prev_anchor: Some(t_head_ref()),
+      anchored_at: t_lower,
+    }
+  let rotate_tx =
+    Transaction {
+      ..t_spend_tx(old, [t_head_output(rotated)], t_new_owner, assets.zero),
+      reference_inputs: [pnft_new],
+    }
+  let rotate_ok =
+    t_spend(
+      old,
+      RotateAuth {
+        new_owner: Ed25519KeyHash(t_new_owner),
+        new_delegate: None,
+        new_leaf_signer: Ed25519Leaf { pk_hash: t_other },
+      },
+      rotate_tx,
+    )
+  // 2. k_new closes; k_old still cannot.
+  and {
+    rotate_ok,
+    t_spend(rotated, CloseStream, t_close_tx(rotated, [t_new_owner], [pnft_new])),
+    !t_spend(rotated, CloseStream, t_close_tx(rotated, [t_owner], [pnft_new])),
+  }
+}
+
+test close_stream_script_verifier_needs_pnft_owner_signature() {
+  let old =
+    AnchorDatum { ..t_old(), owner: ScriptVerifier(t_successor), delegate: None }
+  let with_verifier =
+    fn(tx: Transaction) {
+      Transaction { ..tx, withdrawals: [Pair(Script(t_successor), 0)] }
+    }
+  let pnft = t_pnft_ref(t_pnft_policy, Basic)
+  and {
+    // Verifier + current pNFT owner: ok.
+    t_spend(old, CloseStream, with_verifier(t_close_tx(old, [t_owner], [pnft]))),
+    // Verifier alone (stale delegated script, no pNFT owner signature): rejected.
+    !t_spend(old, CloseStream, with_verifier(t_close_tx(old, [t_other], [pnft]))),
+    // pNFT owner alone without the verifier: rejected.
+    !t_spend(old, CloseStream, t_close_tx(old, [t_owner], [pnft])),
+  }
 }
