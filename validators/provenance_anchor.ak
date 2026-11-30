@@ -38,7 +38,7 @@ use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction,
 }
 use ultralife/provenance.{
-  Anchor, AnchorDatum, AnchorMintRedeemer, AnchorRedeemer, AuthScheme,
+  Anchor, AnchorDatum, AnchorMintRedeemer, AnchorRedeemer,
   Blake2b256, BurnStream, ClaimDomain, CloseStream, Ed25519KeyHash, Ed25519Leaf,
   Lineage, Migrate, OpenStream, Reserved, ReservedHash, RotateAuth, ScriptVerifier,
   Work,

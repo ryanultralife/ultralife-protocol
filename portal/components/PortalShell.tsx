@@ -169,7 +169,7 @@ const PROTOCOL_CONSTANTS = {
 };
 
 /**
- * 34 Aiken PlutusV3 Validators on `main` (`validators/*.ak`).
+ * 35 Aiken PlutusV3 Validators on `main` (`validators/*.ak`).
  */
 const VALIDATOR_CATALOG = [
   {
@@ -186,7 +186,7 @@ const VALIDATOR_CATALOG = [
   },
   {
     group: 'Records & Memory',
-    files: ['records.ak', 'registry.ak', 'memory.ak']
+    files: ['records.ak', 'registry.ak', 'memory.ak', 'provenance_anchor.ak']
   },
   {
     group: 'Bioregion & Land',
@@ -459,7 +459,7 @@ const FULL_LLMS_TXT = `${CLEANED_LLMS_TXT}
 - CIP-14 Fingerprint: asset1zqpf9a550pddcwa3t0tzjwgmdjgc2jgx5ylaxm
 - Mint Tx Hash: 959f5ba634a5fc5f0d9072c4b26c78536f7ec130689489233a3aa9aff8bfe51d
 - Block: 4,379,169 | Epoch: 268 | Timestamp: 2026-02-01T03:14:10Z
-- Honest Gaps: work_auction (bid-escrow-pay) has 0 live Preprod tx hashes; Standard DNA-marker hash upgrade is spec-only; ZK selective disclosure is Phase 3+ and is not built; CI has an Aiken pin mismatch (workflow installs v1.1.21 vs aiken.toml v1.1.23; first observed at 053ecd56 and still needs a dedicated fix).
+- Honest Gaps: work_auction (bid-escrow-pay) has 0 live Preprod tx hashes; Standard DNA-marker hash upgrade is spec-only; ZK selective disclosure is Phase 3+ and is not built; CI on main runs Aiken v1.1.23 (matches aiken.toml; the earlier v1.1.21 pin mismatch was fixed in PR #23 and CI on 1eef2bb is green). provenance_anchor.ak is not deployed yet.
 
 ## 2. Tokenomics (Authoritative Repo Spec: 400B ULTRA)
 - Max Supply: 400,000,000,000 ULTRA in a single deterministic linear bonding curve: price(n) = n / 400,000,000,000 USD-equivalent ($0 -> $1.00 at token 400B).
@@ -499,8 +499,8 @@ const FULL_LLMS_TXT = `${CLEANED_LLMS_TXT}
 - Agents construct a Scoped Delegation Policy (maxUltraPerCycle, allowedTools, expirySlot, targetPoolTicker) and serialize an unsigned transaction CBOR hex.
 - The human reviews and signs in /sign via CIP-30 (Eternl, Lace, Nami on Preprod) or the portal's non-exportable WebCrypto Preprod Testnet Signer.
 
-## 6. Complete 34 Aiken Validators Catalog (validators/*.ak)
-pnft.ak, recovery.ak, biometric.ak, access_control.ak, token.ak, treasury.ak, genesis.ak, marketplace.ak, work_auction.ak, lease.ak, records.ak, registry.ak, memory.ak, bioregion.ak, land_rights.ak, commons.ak, oracle_bioregion.ak, stake_pool.ak, ubi.ak, governance.ak, ultralife_validator.ak, impact.ak, impact_market.ak, asset_impact.ak, remediation.ak, preservation.ak, oracle_impact.ak, collective.ak, care.ak, energy.ak, grants.ak, isotope.ak, spending_bucket.ak, test_simple.ak
+## 6. Complete 35 Aiken Validators Catalog (validators/*.ak)
+pnft.ak, recovery.ak, biometric.ak, access_control.ak, token.ak, treasury.ak, genesis.ak, marketplace.ak, work_auction.ak, lease.ak, records.ak, registry.ak, memory.ak, bioregion.ak, land_rights.ak, commons.ak, oracle_bioregion.ak, stake_pool.ak, ubi.ak, governance.ak, ultralife_validator.ak, impact.ak, impact_market.ak, asset_impact.ak, remediation.ak, preservation.ak, oracle_impact.ak, collective.ak, care.ak, energy.ak, grants.ak, isotope.ak, spending_bucket.ak, test_simple.ak, provenance_anchor.ak
 `;
 
 const MACHINE_SPEC_OBJECT = {
@@ -580,7 +580,7 @@ const MACHINE_SPEC_OBJECT = {
       metrics: b.metrics
     }))
   },
-  validatorsCount: 34,
+  validatorsCount: 35,
   validators: VALIDATOR_CATALOG,
   portalEndpoints: {
     hub: '/',
@@ -1247,7 +1247,7 @@ function LandingHub({ onNavigate, protocolApiUrl, setProtocolApiUrl }: { onNavig
             Ownerless · Zero Admin/Founder/Steward Keys
           </span>
           <span className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-zinc-300">
-            400B ULTRA · 34 Aiken Validators
+            400B ULTRA · 35 Aiken Validators
           </span>
         </div>
 
@@ -1387,7 +1387,7 @@ function LandingHub({ onNavigate, protocolApiUrl, setProtocolApiUrl }: { onNavig
             className="inline-flex w-fit items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-300 hover:border-zinc-600 hover:text-white"
           >
             <Code2 className="h-3.5 w-3.5 text-zinc-400" />
-            <span>{showValidators ? 'Hide' : 'Inspect'} 34 Aiken Validators (.ak)</span>
+            <span>{showValidators ? 'Hide' : 'Inspect'} 35 Aiken Validators (.ak)</span>
           </button>
         </div>
 
@@ -1499,8 +1499,8 @@ function LandingHub({ onNavigate, protocolApiUrl, setProtocolApiUrl }: { onNavig
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-500" />
                 <span>
                   <strong className="text-zinc-100">Preprod Only:</strong> No mainnet genesis.
-                  CI on <code>main</code> has an Aiken <code>1.1.21</code> vs{' '}
-                  <code>1.1.23</code> compiler pin mismatch.
+                  CI on <code>main</code> runs Aiken <code>1.1.23</code> (matches{' '}
+                  <code>aiken.toml</code>) and is green.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
@@ -4997,7 +4997,7 @@ Self-contained Next.js App Router companion for [ryanultralife/ultralife-protoco
 
 ## Surfaces & Machine-Readable Endpoints
 
-- \`/\` — Canonical Hub (400B ULTRA curve, 34 Aiken validators, honest Preprod status, copy-paste MCP setup)
+- \`/\` — Canonical Hub (400B ULTRA curve, 35 Aiken validators, honest Preprod status, copy-paste MCP setup)
 - \`/onboard\` — WebAuthn / Passkey biometrics + RFC 6238 TOTP 2FA entry path
 - \`/sign\` — CIP-30 wallet bridge (Eternl, Lace, Nami on Preprod) + Embedded Preprod Testnet Signer + Scoped Delegation Policy builder
 - \`/ubi\` — \`validators/ubi.ak\` simulator & unsigned \`ClaimUBI\` builder (37d cycle, 3.7d window, 20 floor / 100 target / 500 cap, engagement ramp)
