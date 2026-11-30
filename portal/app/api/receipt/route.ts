@@ -2,12 +2,21 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const KOIOS_BASE = (process.env.NEXT_PUBLIC_KOIOS_URL || 'https://preprod.koios.rest').replace(/\/+$/, '');
 const BLOCKFROST_KEY = process.env.BLOCKFROST_PREPROD_API_KEY || '';
+const KNOWN_PREPROD_POLICY = '7c9f5578c7d5815c89af5d4f4635b2aa390e3ed06facdb3ecf9971fc';
+
+function utf8ToHex(value: string): string {
+  return Array.from(new TextEncoder().encode(value))
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+}
 
 export async function GET(req: NextRequest) {
-  const q = (req.nextUrl.searchParams.get('q') || '').trim();
-  if (!q) {
+  const raw = (req.nextUrl.searchParams.get('q') || '').trim();
+  if (!raw) {
     return NextResponse.json({ error: 'Missing query parameter q' }, { status: 400 });
   }
+
+  const q = raw.startsWith('did:ultralife:') ? raw.slice('did:ultralife:'.length).trim() : raw;
 
   try {
     if (/^[0-9a-fA-F]{64}$/.test(q)) {
@@ -19,7 +28,7 @@ export async function GET(req: NextRequest) {
         next: { revalidate: 30 }
       });
       if (koiosRes.ok) {
-        const data = await koiosRes.json();
+        const data: unknown = await koiosRes.json();
         if (Array.isArray(data) && data.length > 0) {
           return NextResponse.json({ source: 'koios', kind: 'tx', record: data[0] });
         }
@@ -41,6 +50,47 @@ export async function GET(req: NextRequest) {
       );
       if (policyRes.ok) {
         return NextResponse.json({ source: 'koios', kind: 'policy', record: await policyRes.json() });
+      }
+    }
+
+    // CIP-14 fingerprint (asset1...)
+    if (/^asset1[0-9a-z]{38}$/i.test(q)) {
+      const policyRes = await fetch(
+        `${KOIOS_BASE}/api/v1/policy_asset_info?_asset_policy=${KNOWN_PREPROD_POLICY}`,
+        { next: { revalidate: 60 } }
+      );
+      if (policyRes.ok) {
+        const assets: unknown = await policyRes.json();
+        const fingerprint = q.toLowerCase();
+        const match = Array.isArray(assets)
+          ? assets.find(
+              (asset): asset is { fingerprint?: string } =>
+                Boolean(asset) &&
+                typeof asset === 'object' &&
+                'fingerprint' in asset &&
+                (asset as { fingerprint?: string }).fingerprint === fingerprint
+            )
+          : null;
+        if (match) {
+          return NextResponse.json({ source: 'koios', kind: 'asset', record: match });
+        }
+      }
+    }
+
+    // pNFT id (pnft_...) including did:ultralife:pnft_... after prefix strip
+    if (/^pnft_[a-zA-Z0-9_]+$/.test(q)) {
+      const assetNameHex = utf8ToHex(q);
+      const assetRes = await fetch(`${KOIOS_BASE}/api/v1/asset_info`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ _asset_list: [[KNOWN_PREPROD_POLICY, assetNameHex]] }),
+        next: { revalidate: 60 }
+      });
+      if (assetRes.ok) {
+        const data: unknown = await assetRes.json();
+        if (Array.isArray(data) && data.length > 0) {
+          return NextResponse.json({ source: 'koios', kind: 'pnft', record: data[0] });
+        }
       }
     }
 

@@ -32,6 +32,8 @@ import {
 
 import { usePathname, useRouter } from 'next/navigation';
 
+import { GIT_COMMIT_SHORT } from '@/lib/git-commit';
+
 /**
  * PortalShell — Next.js client shell for the Gemini Canvas round-2 export.
  * The Canvas file was truncated mid-RepoKitExporter and had no root composer;
@@ -122,7 +124,7 @@ function errorMessage(err: unknown, fallback: string): string {
 /**
  * ============================================================================
  * ULTRALIFE PROTOCOL — CANONICAL CONSTANTS, OWNERLESS INVARIANTS & PREPROD DATA
- * Source of truth: ryanultralife/ultralife-protocol @ main (053ecd56)
+ * Source of truth: ryanultralife/ultralife-protocol (commit from NEXT_PUBLIC_GIT_COMMIT).
  * Invariant: Zero founder, admin, governance, or steward keys anywhere.
  *            Self-running eUTxO protocol; consensus via stake/pool weight only.
  * ============================================================================
@@ -136,7 +138,7 @@ const PROTOCOL_CONSTANTS = {
   statusLabel: 'Partial — Preprod Only (Not Mainnet)',
   lastVerifiedDate: '2026-09-18',
   lastVerifiedNote: 'Koios tip epoch 314, Conway era, block ~5,193,806',
-  repoCommit: '053ecd56',
+  repoCommit: GIT_COMMIT_SHORT,
   githubRepoUrl: 'https://github.com/ryanultralife/ultralife-protocol',
   companionNodeUrl: 'https://github.com/ryanultralife/ultralife-node',
   rawLlmsTxtUrl:
@@ -405,7 +407,7 @@ const CLEANED_LLMS_TXT = `# UltraLife Protocol (UL)
 
 Ownerless, self-running headless Cardano eUTxO protocol for non-transferable human identity (did:ultralife:<id>), ecological bioregion accounting, fee-funded UBI, and labor/marketplace settlement in ULTRA.
 
-Canonical repo: https://github.com/ryanultralife/ultralife-protocol (main @ 053ecd56)
+Canonical repo: https://github.com/ryanultralife/ultralife-protocol (commit ${GIT_COMMIT_SHORT})
 Companion WASM rehearsal node: https://github.com/ryanultralife/ultralife-node
 Network status: Cardano Preprod ONLY (Partial — 1 verified Basic pNFT mint; no mainnet; work_auction not live; public MCP URL not deployed yet)
 
@@ -456,7 +458,7 @@ const FULL_LLMS_TXT = `${CLEANED_LLMS_TXT}
 - CIP-14 Fingerprint: asset1zqpf9a550pddcwa3t0tzjwgmdjgc2jgx5ylaxm
 - Mint Tx Hash: 959f5ba634a5fc5f0d9072c4b26c78536f7ec130689489233a3aa9aff8bfe51d
 - Block: 4,379,169 | Epoch: 268 | Timestamp: 2026-02-01T03:14:10Z
-- Honest Gaps: work_auction (bid-escrow-pay) has 0 live Preprod tx hashes; Standard DNA upgrade is spec-only; CI on main (053ecd56) has Aiken v1.1.21 workflow vs v1.1.23 aiken.toml mismatch.
+- Honest Gaps: work_auction (bid-escrow-pay) has 0 live Preprod tx hashes; Standard DNA upgrade is spec-only; CI has an Aiken pin mismatch (workflow installs v1.1.21 vs aiken.toml v1.1.23; first observed at 053ecd56 and still needs a dedicated fix).
 
 ## 2. Tokenomics (Authoritative Repo Spec: 400B ULTRA)
 - Max Supply: 400,000,000,000 ULTRA in a single deterministic linear bonding curve: price(n) = n / 400,000,000,000 USD-equivalent ($0 -> $1.00 at token 400B).
@@ -889,24 +891,38 @@ async function computeTotpCode(base32Secret: string, unixSeconds = Math.floor(Da
 }
 
 /**
- * Security Guardrail: Immediately detects 8+ word mnemonics or `ed25519_sk`/`xprv` keys.
+ * Security Guardrail: Detects mnemonics, Cardano bech32 secret keys, and .skey JSON envelopes.
  */
 function looksLikeSeedOrSecretKey(input: string) {
   const trimmed = (input || '').trim();
   if (!trimmed) return false;
   const lower = trimmed.toLowerCase();
   if (
-    lower.startsWith('ed25519_sk') ||
-    lower.startsWith('ed25519e_sk') ||
-    lower.startsWith('xprv') ||
-    lower.startsWith('acct_xsk') ||
-    lower.startsWith('addr_xsk')
+    /^(ed25519e?_sk|xprv|root_xsk|acct_xsk|addr_xsk|stake_xsk|drep_xsk|cc_(cold|hot)_xsk)/.test(lower) ||
+    lower.includes('signingkeyshelley') ||
+    lower.includes('mnemonic')
   ) {
     return true;
   }
   const words = trimmed.split(/\s+/).filter(Boolean);
   if (words.length >= 8 && words.every((w) => /^[a-zA-Z]+$/.test(w))) {
     return true;
+  }
+  // Catch hex-encoded ASCII seed phrases pasted as hex
+  const cleanHex = lower.replace(/^0x/, '').replace(/\s+/g, '');
+  if (cleanHex.length >= 64 && cleanHex.length % 2 === 0 && /^[0-9a-f]+$/.test(cleanHex)) {
+    let allPrintable = true;
+    let decoded = '';
+    const limit = Math.min(cleanHex.length, 512);
+    for (let i = 0; i < limit; i += 2) {
+      const byte = parseInt(cleanHex.slice(i, i + 2), 16);
+      if (byte < 0x09 || (byte > 0x0d && byte < 0x20) || byte > 0x7e) {
+        allPrintable = false;
+        break;
+      }
+      decoded += String.fromCharCode(byte);
+    }
+    if (allPrintable && decoded.trim().split(/\s+/).length >= 8) return true;
   }
   return false;
 }
@@ -1132,10 +1148,13 @@ function LandingHub({ onNavigate, protocolApiUrl, setProtocolApiUrl }: { onNavig
     ? protocolApiUrl.trim().replace(/\/+$/, '')
     : '<NODE_NOT_DEPLOYED_YET>';
 
-  const portalOrigin =
-    typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : 'https://<your-ul-portal>.vercel.app';
+  // Keep SSR and the first client render identical; fill the live origin after mount.
+  const [portalOrigin, setPortalOrigin] = useState('https://<your-ul-portal>.vercel.app');
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      setPortalOrigin(window.location.origin);
+    }
+  }, []);
 
   const agentGuides = useMemo(() => {
     const mcpEndpoint = hasLiveApi ? `${effectiveBase}/api/mcp` : 'http://localhost:3000/api/mcp';
@@ -1753,7 +1772,8 @@ function OnboardingSurface({
   const [passkeyMessage, setPasskeyMessage] = useState('');
   const [totpInput, setTotpInput] = useState('');
   const [totpVerifyStatus, setTotpVerifyStatus] = useState<'valid' | 'invalid' | null>(null);
-  const [secondsRemaining, setSecondsRemaining] = useState(30 - (Math.floor(Date.now() / 1000) % 30));
+  // Deterministic SSR/hydration value; the tick effect overwrites with the live remainder after mount.
+  const [secondsRemaining, setSecondsRemaining] = useState(30);
   const [liveReferenceCode, setLiveReferenceCode] = useState('');
   const [showTestCodeHint, setShowTestCodeHint] = useState(false);
 
@@ -1896,6 +1916,14 @@ function OnboardingSurface({
       }
       throw new Error('WebAuthn unavailable in current frame');
     } catch (err) {
+      const errName =
+        err && typeof err === 'object' && 'name' in err ? String((err as { name?: unknown }).name) : '';
+      const inIframe = typeof window !== 'undefined' && window.self !== window.top;
+      // Respect cancel on a real (non-iframe) page — do not silently mint a WebCrypto fallback key.
+      if (!inIframe && (errName === 'NotAllowedError' || errName === 'AbortError')) {
+        setPasskeyMessage('Passkey registration cancelled. Click Register again when ready.');
+        return;
+      }
       // Graceful fallback when sandboxed preview iframe blocks `publickey-credentials-create`
       try {
         const keyPair = await crypto.subtle.generateKey(
@@ -2597,6 +2625,11 @@ function OnboardingSurface({
             </tbody>
           </table>
         </div>
+        <p className="text-[11px] leading-relaxed text-zinc-500">
+          Note: Legacy Steward enum variants present in early Aiken source files carry zero admin
+          or approval keys in the ownerless protocol model; consensus operates strictly via stake
+          and pool weight. Steward is intentionally omitted from this table.
+        </p>
 
         <div className="rounded border border-zinc-800 bg-zinc-950 p-4 space-y-2">
           <div className="flex items-center justify-between">
@@ -2682,6 +2715,12 @@ function WalletSigningBridge({ protocolApiUrl, selectedBioregionId }: { protocol
     'delegate_ultra',
     'claim_ubi'
   ]);
+  // Date.now() must not run during render — it caused React #418 on /sign
+  // because SSR HTML (expiresAt) did not match the first client render.
+  const [policyClockMs, setPolicyClockMs] = useState<number | null>(null);
+  useEffect(() => {
+    setPolicyClockMs(Date.now());
+  }, [expiryHours]);
 
   const scanInjectedWallets = useCallback(() => {
     if (typeof window === 'undefined' || !window.cardano) {
@@ -2885,7 +2924,10 @@ function WalletSigningBridge({ protocolApiUrl, selectedBioregionId }: { protocol
   const scopedDelegationBundle = useMemo(() => {
     const matchedBio =
       INITIAL_BIOREGIONS.find((b) => b.poolTicker === poolTicker) || INITIAL_BIOREGIONS[0];
-    const expiryIso = new Date(Date.now() + Number(expiryHours || 24) * 3600 * 1000).toISOString();
+    const expiryIso =
+      policyClockMs == null
+        ? 'pending'
+        : new Date(policyClockMs + Number(expiryHours || 24) * 3600 * 1000).toISOString();
     const policyObj = {
       schema: 'ultralife.scoped_delegation.v1',
       network: 'preprod',
@@ -2911,11 +2953,15 @@ function WalletSigningBridge({ protocolApiUrl, selectedBioregionId }: { protocol
     )
       .padEnd(64, '0')
       .slice(0, 64);
-    const sampleUnsignedCborHex = `84a30081825820${bodyHashHex}000180021a00029040a0f5f6${bytesToHex(
-      jsonBytes.slice(0, 24)
+    // Valid 4-element Conway array: body, empty witness set, isValid=true,
+    // aux metadata map { 674: <24-byte policy tag> } — no trailing bytes after aux data.
+    const policyTag = new Uint8Array(24);
+    policyTag.set(jsonBytes.slice(0, 24));
+    const sampleUnsignedCborHex = `84a30081825820${bodyHashHex}000180021a00029040a0f5a11902a25818${bytesToHex(
+      policyTag
     )}`;
     return { policyObj, sampleUnsignedCborHex };
-  }, [allowedActions, bucketCadence, delegateAmountUltra, expiryHours, poolTicker, spendCapUltra]);
+  }, [allowedActions, bucketCadence, delegateAmountUltra, expiryHours, policyClockMs, poolTicker, spendCapUltra]);
 
   const handleSignTransaction = useCallback(async () => {
     setSignError('');
@@ -2941,8 +2987,10 @@ function WalletSigningBridge({ protocolApiUrl, selectedBioregionId }: { protocol
         if (!walletApi) {
           throw new Error('Connect a CIP-30 Preprod wallet first (or switch to Embedded Preprod Signer).');
         }
-        if (networkId === 1) {
-          throw new Error('Signing refused: Wallet is on Mainnet. Switch to Preprod.');
+        if (networkId !== 0) {
+          throw new Error(
+            `Signing refused: Expected Cardano Preprod (networkId 0), got ${String(networkId)}.`
+          );
         }
         producedWitnessHex = await walletApi.signTx(cleanedHex, partialSign);
       } else {
@@ -3133,7 +3181,7 @@ function WalletSigningBridge({ protocolApiUrl, selectedBioregionId }: { protocol
                   >
                     {networkId === 0
                       ? 'Preprod / Testnet (ID 0)'
-                      : 'MAINNET DETECTED (ID 1 — REFUSED)'}
+                      : `REFUSED (expected Preprod networkId 0, got ${String(networkId)})`}
                   </span>
                 </div>
                 <button
@@ -3145,10 +3193,10 @@ function WalletSigningBridge({ protocolApiUrl, selectedBioregionId }: { protocol
                 </button>
               </div>
 
-              {networkId === 1 ? (
+              {networkId !== 0 ? (
                 <div className="rounded border border-red-500/60 bg-red-950/40 p-4 text-xs text-red-200">
-                  Mainnet wallet refused. Switch {connectedWalletKey} to Cardano Preprod and
-                  reconnect.
+                  Wallet refused: expected Cardano Preprod (networkId 0), got {String(networkId)}.
+                  Switch {connectedWalletKey} to Preprod and reconnect.
                 </div>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2 text-xs">
@@ -3233,10 +3281,11 @@ function WalletSigningBridge({ protocolApiUrl, selectedBioregionId }: { protocol
           </div>
           <button
             type="button"
+            disabled={policyClockMs === null}
             onClick={() => {
               setUnsignedTxHex(scopedDelegationBundle.sampleUnsignedCborHex);
             }}
-            className="rounded-md bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-white"
+            className="rounded-md bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-white disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
           >
             Load Unsigned Policy CBOR into Signer ↓
           </button>
@@ -3395,8 +3444,8 @@ function WalletSigningBridge({ protocolApiUrl, selectedBioregionId }: { protocol
             type="button"
             disabled={
               isSigning ||
-              (signerMode === 'cip30' && (!walletApi || networkId === 1)) ||
-              (signerMode === 'embedded' && !embeddedSigner)
+              (signerMode === 'cip30' && (!walletApi || networkId !== 0)) ||
+              (signerMode === 'embedded' && !embeddedSigner?.keyPair?.privateKey)
             }
             onClick={handleSignTransaction}
             className="inline-flex items-center gap-2 rounded-md bg-zinc-100 px-4 py-2.5 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
@@ -3423,6 +3472,11 @@ function WalletSigningBridge({ protocolApiUrl, selectedBioregionId }: { protocol
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-xs font-semibold text-emerald-300">
                 Transaction Witness Set CBOR (Hex)
+                {signerMode === 'embedded' ? (
+                  <span className="ml-2 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-amber-300">
+                    rehearsalOnly
+                  </span>
+                ) : null}
               </span>
               <div className="flex items-center gap-2">
                 <CopyButton value={witnessHex} label="Copy Witness Hex" />
@@ -3438,6 +3492,12 @@ function WalletSigningBridge({ protocolApiUrl, selectedBioregionId }: { protocol
             <pre className="max-h-36 overflow-y-auto break-all whitespace-pre-wrap rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-200">
               {witnessHex}
             </pre>
+            {signerMode === 'embedded' && (
+              <p className="text-[11px] leading-relaxed text-amber-200/90">
+                rehearsalOnly: Browser WebCrypto rehearsal witness (SHA-256/P-256 or Ed25519
+                preview; ledger submission uses CIP-30 Blake2b-256 witness via service/ builder).
+              </p>
+            )}
             {assembleStatus && <p className="font-mono text-xs text-zinc-400">{assembleStatus}</p>}
           </div>
         )}
@@ -5237,7 +5297,7 @@ export default function PortalShell({
                 rel="noopener noreferrer"
                 className="hover:text-zinc-300"
               >
-                GitHub (main @ {PROTOCOL_CONSTANTS.repoCommit})
+                GitHub (commit {PROTOCOL_CONSTANTS.repoCommit})
               </a>
             </div>
           </div>

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 
+import { GIT_COMMIT_SHORT } from '@/lib/git-commit';
+
 const SPEC = {
   "schemaVersion": "2026-11-29",
   "protocol": "UltraLife Protocol",
@@ -278,7 +280,7 @@ const SPEC = {
 };
 
 export async function GET() {
-  return NextResponse.json(SPEC, {
+  return NextResponse.json({ ...SPEC, gitCommit: GIT_COMMIT_SHORT }, {
     status: 200,
     headers: {
       'Access-Control-Allow-Origin': '*',
