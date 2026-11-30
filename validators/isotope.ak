@@ -15,16 +15,13 @@
 // =============================================================================
 
 use aiken/collection/list
-use aiken/crypto.{VerificationKeyHash}
 use aiken/interval.{Finite}
 use aiken/primitive/bytearray
 use cardano/address.{Script}
 use cardano/assets.{AssetName, PolicyId, Value, flatten}
 use cardano/transaction.{InlineDatum, OutputReference, Transaction}
-use ultralife/control.{
-  ControlAttest, ControlBlock, FeePoolView, control_allows, l1_mint_open,
-}
-use ultralife/types.{Attest, RecordsDatum}
+use ultralife/authentic.{authentic_attests, control_live}
+use ultralife/control.{ControlBlock, FeePoolView, l1_mint_open}
 
 pub type IsotopeConfig {
   pnft_policy: PolicyId,
@@ -33,7 +30,9 @@ pub type IsotopeConfig {
   labs: List<AssetName>,
   /// Minimum remaining Bq to convert or administer
   min_useful_bq: Int,
-  /// records.ak script hash. Live ControlAttest UTxOs sit here.
+  /// records.ak script hash. Live ControlAttest UTxOs sit here, each
+  /// carrying one ATTEST token (policy = records_script). Rows without the
+  /// token are ignored (see ultralife/authentic).
   records_script: ByteArray,
   /// fee_pool script hash. New lot mints halt when the pool is under the floor.
   fee_pool: ByteArray,
@@ -118,23 +117,25 @@ validator isotope(config: IsotopeConfig) {
         activity_bq > 0 && buyer != #"" && remaining_bq(lot, slot) == lot.activity_bq
       }
       Produce { .. } -> {
-        let attests = referenced_attests(tx, config.records_script)
+        // Only token-authenticated ATTEST rows count, judged live at the
+        // validity UPPER bound (an open or back-dated range revives nothing).
+        let attests = authentic_attests(tx, config.records_script)
         lot.status == PreSold && signer_is_lab(tx, config) && remaining_bq(
           lot,
           slot,
-        ) > 0 && has_run(lot) && control_allows(
+        ) > 0 && has_run(lot) && control_live(
           lot.control,
           attests,
-          slot,
+          tx,
           lot.lot_id,
         ) && keeps_dest(tx, config, lot)
       }
       Transfer { new_owner } -> {
-        let attests = referenced_attests(tx, config.records_script)
-        transferable(lot) && signer_is_owner(tx, lot) && new_owner != #"" && slot < lot.expiry_slot && control_allows(
+        let attests = authentic_attests(tx, config.records_script)
+        transferable(lot) && signer_is_owner(tx, lot) && new_owner != #"" && slot < lot.expiry_slot && control_live(
           lot.control,
           attests,
-          slot,
+          tx,
           lot.lot_id,
         ) && keeps_dest(tx, config, lot)
       }
@@ -243,32 +244,6 @@ fn has_run(lot: IsotopeLot) -> Bool {
     Some(id) -> id != #""
     None -> False
   }
-}
-
-fn referenced_attests(tx: Transaction, records_script: ByteArray) -> List<ControlAttest> {
-  list.filter_map(
-    tx.reference_inputs,
-    fn(input) {
-      when input.output.address.payment_credential is {
-        Script(hash) ->
-          if hash == records_script {
-            when input.output.datum is {
-              InlineDatum(data) -> {
-                expect wrapped: RecordsDatum = data
-                when wrapped is {
-                  Attest(a) -> Some(a)
-                  _ -> None
-                }
-              }
-              _ -> None
-            }
-          } else {
-            None
-          }
-        _ -> None
-      }
-    },
-  )
 }
 
 fn keeps_dest(tx: Transaction, config: IsotopeConfig, lot: IsotopeLot) -> Bool {

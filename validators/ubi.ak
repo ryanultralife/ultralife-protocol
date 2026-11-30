@@ -27,9 +27,10 @@ use cardano/assets.{AssetName, PolicyId, flatten, quantity_of}
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Transaction,
 }
+use ultralife/authentic.{authentic_avatar_stats_of}
 use ultralife/prc37.{current_cycle, cycle_start, in_ubi_window}
 use ultralife/types.{
-  AvatarCycleStats, Basic, BioregionCycleStats, BioregionDatum, PnftDatum,
+  AvatarCycleStats, AvatarStats, Basic, BioregionCycleStats, BioregionDatum, PnftDatum,
   Standard, Steward, UbiClaimDatum, UbiPoolDatum, VerificationLevel, Verified,
   Ward,
 }
@@ -201,7 +202,8 @@ pub type UbiConfig {
   pnft_policy: PolicyId,
   /// Bioregion beacon policy
   bioregion_policy: PolicyId,
-  /// Transaction records contract (for stats)
+  /// records.ak script hash. Stats rows are only trusted when they sit at
+  /// Script(records_contract) and carry a ROW token of that policy.
   records_contract: ByteArray,
   /// Treasury (for unclaimed tokens)
   treasury: ByteArray,
@@ -367,12 +369,14 @@ fn get_engagement_with_ramp(
   cycle: Int,
   records_contract: ByteArray,
 ) -> (Int, Int) {
+  // Only an AvatarStats row at records_contract carrying a ROW token counts.
+  // Old behaviour decoded ANY reference input's datum as AvatarCycleStats, so
+  // a self-made UTxO could claim a full engagement ramp / impact score.
   list.find_map(
     tx.reference_inputs,
     fn(input) {
-      when input.output.datum is {
-        InlineDatum(data) -> {
-          expect stats: AvatarCycleStats = data
+      when authentic_avatar_stats_of(input.output, records_contract) is {
+        Some(stats) ->
           if stats.pnft == pnft && stats.cycle == cycle - 1 {
             let total_tx = stats.tx_sent + stats.tx_received
             let counterparties = stats.unique_counterparties
@@ -390,8 +394,7 @@ fn get_engagement_with_ramp(
           } else {
             None
           }
-        }
-        _ -> None
+        None -> None
       }
     },
   )
@@ -482,13 +485,14 @@ fn get_engagement_score(
   cycle: Int,
   records_contract: ByteArray,
 ) -> (Int, Bool) {
-  // Find avatar cycle stats in reference inputs
+  // Only an AvatarStats row at records_contract carrying a ROW token counts.
+  // Old behaviour decoded ANY reference input's datum as AvatarCycleStats, so
+  // a self-made UTxO could claim a full engagement ramp / impact score.
   list.find_map(
     tx.reference_inputs,
     fn(input) {
-      when input.output.datum is {
-        InlineDatum(data) -> {
-          expect stats: AvatarCycleStats = data
+      when authentic_avatar_stats_of(input.output, records_contract) is {
+        Some(stats) ->
           if stats.pnft == pnft && stats.cycle == cycle - 1 {
             // Check engagement thresholds
             let total_tx = stats.tx_sent + stats.tx_received
@@ -522,8 +526,7 @@ fn get_engagement_score(
           } else {
             None
           }
-        }
-        _ -> None
+        None -> None
       }
     },
   )
@@ -538,13 +541,14 @@ fn get_impact_score(
   cycle: Int,
   records_contract: ByteArray,
 ) -> Int {
-  // Find avatar cycle stats
+  // Only an AvatarStats row at records_contract carrying a ROW token counts.
+  // Old behaviour decoded ANY reference input's datum as AvatarCycleStats, so
+  // a self-made UTxO could claim a full engagement ramp / impact score.
   list.find_map(
     tx.reference_inputs,
     fn(input) {
-      when input.output.datum is {
-        InlineDatum(data) -> {
-          expect stats: AvatarCycleStats = data
+      when authentic_avatar_stats_of(input.output, records_contract) is {
+        Some(stats) ->
           if stats.pnft == pnft && stats.cycle == cycle - 1 {
             // Score based on net impact
             let raw = 10000 + stats.net_impact
@@ -552,8 +556,7 @@ fn get_impact_score(
           } else {
             None
           }
-        }
-        _ -> None
+        None -> None
       }
     },
   )
@@ -919,3 +922,83 @@ fn max(a: Int, b: Int) -> Int {
 // After window closes, unclaimed tokens return to treasury.
 //
 // =============================================================================
+
+// =============================================================================
+// TESTS (synthetic fixtures only): engagement stats must be authentic rows
+// =============================================================================
+
+const u_records =
+  #"6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a"
+
+fn u_stats() -> AvatarCycleStats {
+  AvatarCycleStats {
+    pnft: "pnft_synthetic",
+    bioregion: "b",
+    cycle: 4,
+    tx_sent: 3,
+    volume_sent: 30,
+    tx_received: 3,
+    volume_received: 30,
+    unique_counterparties: 2,
+    net_impact: 0,
+    labor_count: 1,
+    remediation_count: 0,
+  }
+}
+
+fn u_ref(at_records: Bool, with_row: Bool, d: Data) -> Input {
+  let base = assets.from_lovelace(2000000)
+  Input {
+    output_reference: OutputReference {
+      transaction_id: #"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      output_index: 0,
+    },
+    output: Output {
+      address: if at_records {
+        address.from_script(u_records)
+      } else {
+        address.from_verification_key(#"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a")
+      },
+      value: if with_row {
+        assets.add(base, u_records, "ROW", 1)
+      } else {
+        base
+      },
+      datum: InlineDatum(d),
+      reference_script: None,
+    },
+  }
+}
+
+fn u_tx(refs: List<Input>) -> Transaction {
+  Transaction { ..transaction.placeholder, reference_inputs: refs }
+}
+
+test ubi_engagement_reads_authentic_stats_row() {
+  let row: Data = AvatarStats(u_stats())
+  let (weight, ramp) =
+    get_engagement_with_ramp(u_tx([u_ref(True, True, row)]), "pnft_synthetic", 5, u_records)
+  weight > 1000 && ramp > 0
+}
+
+test ubi_engagement_ignores_forged_stats() {
+  let row: Data = AvatarStats(u_stats())
+  let raw: Data = u_stats()
+  and {
+    // Datum-only row at the records address (no ROW token).
+    get_engagement_with_ramp(u_tx([u_ref(True, False, row)]), "pnft_synthetic", 5, u_records) == (
+      0,
+      0,
+    ),
+    // Token-less row at a wallet.
+    get_engagement_with_ramp(u_tx([u_ref(False, False, row)]), "pnft_synthetic", 5, u_records) == (
+      0,
+      0,
+    ),
+    // Old shape: bare AvatarCycleStats anywhere (previously accepted).
+    get_engagement_with_ramp(u_tx([u_ref(False, False, raw)]), "pnft_synthetic", 5, u_records) == (
+      0,
+      0,
+    ),
+  }
+}

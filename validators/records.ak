@@ -9,16 +9,27 @@
 //
 // This data drives UBI calculations — pure on-chain.
 //
+// AUTHENTICITY (pre-deploy hardening r2): anyone can pay ADA with any inline
+// datum to this address, so a datum here proves nothing alone. This script
+// also mints under its own hash (see ultralife/authentic):
+//   ATTEST  one per live ControlAttest row, minted with the issuer's
+//           signature (MintAttest), carried on renewal (AttestControl),
+//           burned on RevokeAttest. Never leaves this address otherwise.
+//   ROW     one per UBI row (Record / AvatarStats / BioregionStats), minted by
+//           CreateRecord, conserved or burned by the aggregation paths.
+// isotope.ak / work_auction.ak / ubi.ak only trust rows carrying the token.
+//
 // =============================================================================
 
+use aiken/collection/dict
 use aiken/collection/list
-use aiken/crypto.{VerificationKeyHash}
-use aiken/interval.{Finite}
-use cardano/address.{Credential}
-use cardano/assets.{AssetName, PolicyId, flatten}
+use aiken/interval
+use cardano/address.{Credential, Script}
+use cardano/assets.{AssetName, PolicyId, flatten, quantity_of}
 use cardano/transaction.{
-  InlineDatum, Input, Output, OutputReference, Transaction,
+  InlineDatum, Input, Output, OutputReference, Spend, Transaction,
 }
+use ultralife/authentic.{attest_token, bounded_window, row_token}
 use ultralife/prc37.{current_cycle, cycle_end}
 use aiken/primitive/bytearray
 use ultralife/control.{
@@ -28,7 +39,7 @@ use ultralife/control.{
 use ultralife/crystal_tag.{creator_pnft_ok, interaction_ok, waveform_log_ok}
 use ultralife/types.{
   Attest, AvatarCycleStats, AvatarStats, BioregionCycleStats, BioregionStats,
-  Plant, Record, RecordsDatum, TransactionRecord, impact_sign, tx_type_code,
+  Plant, Record, RecordsDatum, TransactionRecord,
 }
 
 // =============================================================================
@@ -54,6 +65,21 @@ pub type RecordsRedeemer {
   PostMerkleRoot { record: RecordDatum }
   /// Live control witness. Produce / Transfer reference this UTxO.
   AttestControl { attest: ControlAttest }
+  /// Issuer withdraws its witness row and burns the ATTEST token.
+  /// Appended last so earlier redeemer indices are unchanged.
+  RevokeAttest
+}
+
+/// Mint redeemer for the authenticity tokens (policy id == this script hash).
+pub type RecordsMintRedeemer {
+  /// Create one live ControlAttest row carrying one ATTEST token.
+  MintAttest { attest: ControlAttest }
+  /// Mint / burn ROW tokens. Only valid alongside a records spend whose
+  /// redeemer is CreateRecord / AggregateAvatar / AggregateBioregion; that
+  /// spend path checks the exact ROW flow.
+  MintRow
+  /// Burn only (every quantity negative). Spend paths govern which rows die.
+  BurnTokens
 }
 
 // =============================================================================
@@ -74,6 +100,23 @@ pub type RecordsConfig {
 // =============================================================================
 
 validator records(config: RecordsConfig) {
+  mint(redeemer: RecordsMintRedeemer, policy_id: PolicyId, tx: Transaction) {
+    let minted = dict.to_pairs(assets.tokens(tx.mint, policy_id))
+    when redeemer is {
+      MintAttest { attest } -> and {
+          minted == [Pair(attest_token, 1)],
+          attest_fields_ok(tx, attest),
+          attest_token_output(tx, policy_id) == Some(attest),
+        }
+      MintRow -> and {
+          minted != [],
+          list.all(minted, fn(p) { p.1st == row_token }),
+          row_spend_present(tx, policy_id),
+        }
+      BurnTokens -> minted != [] && list.all(minted, fn(p) { p.2nd < 0 })
+    }
+  }
+
   spend(
     datum: Option<RecordsDatum>,
     redeemer: RecordsRedeemer,
@@ -84,44 +127,63 @@ validator records(config: RecordsConfig) {
     // this address can only be spent by the redeemer meant for its kind.
     expect Some(own_in) = transaction.find_input(tx.inputs, own_ref)
     let own_cred = own_in.output.address.payment_credential
+    expect Script(own_hash) = own_cred
     when redeemer is {
-      CreateRecord { record } ->
-        // Never spend/destroy a typed records row (Record, AvatarStats,
-        // BioregionStats, Plant, Attest). Only a seed UTxO with no datum.
-        datum == None && validate_create_record(tx, record, config)
+      CreateRecord { record } -> and {
+          // Never spend/destroy a typed records row (Record, AvatarStats,
+          // BioregionStats, Plant, Attest). Only a seed UTxO with no datum.
+          datum == None,
+          single_own_input(tx, own_cred),
+          // Exactly one ROW minted, landing on the new Record row.
+          dict.to_pairs(assets.tokens(tx.mint, own_hash)) == [Pair(row_token, 1)],
+          row_output(tx, own_hash) == Some(Record(record)),
+          validate_create_record(tx, record, config),
+        }
       AggregateAvatar { pnft, bioregion, cycle } -> {
         expect Some(Record(r)) = datum
         ( r.sender == pnft || r.recipient == pnft ) && r.cycle == cycle && validate_aggregate_avatar(
           tx,
+          own_hash,
           pnft,
           bioregion,
           cycle,
-          config,
         )
       }
       AggregateBioregion { bioregion, cycle } -> {
         expect Some(AvatarStats(a)) = datum
         a.bioregion == bioregion && a.cycle == cycle && validate_aggregate_bioregion(
           tx,
+          own_hash,
           bioregion,
           cycle,
-          config,
         )
       }
       FinalizeCycle { cycle } -> {
         expect Some(BioregionStats(b)) = datum
-        b.cycle == cycle && validate_finalize_cycle(tx, cycle, config)
+        and {
+          b.cycle == cycle,
+          single_own_input(tx, own_cred),
+          quantity_of(own_in.output.value, own_hash, row_token) == 1,
+          no_own_mint(tx, own_hash),
+          // The finalized row keeps its ROW token and is carried unchanged.
+          row_output(tx, own_hash) == Some(BioregionStats(b)),
+          validate_finalize_cycle(tx, cycle),
+        }
       }
       PostRecord { record } -> {
         // Spend one of the signer's own Plant rows; write the next one here.
         expect Some(Plant(prev)) = datum
-        single_own_input(tx, own_cred) && auth_signed(tx, prev.auth) && auth_signed(
+        single_own_input(tx, own_cred) && no_own_mint(tx, own_hash) && auth_signed(
           tx,
-          record.auth,
-        ) && validate_post_record(tx, record, own_cred)
+          prev.auth,
+        ) && auth_signed(tx, record.auth) && validate_post_record(
+          tx,
+          record,
+          own_cred,
+        )
       }
       RevealRecord { record_id } ->
-        single_own_input(tx, own_cred) && validate_reveal(
+        single_own_input(tx, own_cred) && no_own_mint(tx, own_hash) && validate_reveal(
           tx,
           datum,
           record_id,
@@ -130,13 +192,28 @@ validator records(config: RecordsConfig) {
       PostMerkleRoot { .. } ->
         fail @"PostMerkleRoot is deprecated: use provenance_anchor Anchor"
       AttestControl { attest } -> {
-        // Only the issuer may renew or replace its own witness row.
+        // Only the issuer may renew or replace its own witness row. The row
+        // must be authentic (carry ATTEST) and the token moves to the renewed
+        // row at this address.
         expect Some(Attest(prev)) = datum
-        single_own_input(tx, own_cred) && prev.issuer == attest.issuer && validate_attest(
-          tx,
-          attest,
-          own_cred,
-        )
+        and {
+          single_own_input(tx, own_cred),
+          quantity_of(own_in.output.value, own_hash, attest_token) == 1,
+          no_own_mint(tx, own_hash),
+          prev.issuer == attest.issuer,
+          validate_attest(tx, attest, own_hash),
+        }
+      }
+      RevokeAttest -> {
+        expect Some(Attest(prev)) = datum
+        and {
+          single_own_input(tx, own_cred),
+          list.has(tx.extra_signatories, prev.issuer),
+          quantity_of(own_in.output.value, own_hash, attest_token) == 1,
+          dict.to_pairs(assets.tokens(tx.mint, own_hash)) == [
+            Pair(attest_token, -1),
+          ],
+        }
       }
     }
   }
@@ -168,9 +245,8 @@ fn validate_create_record(
   // 3. Record cycle must be correct
   let expected_cycle = current_cycle(current_slot)
   let cycle_valid = record.cycle == expected_cycle
-  // 4. Record datum output created
-  let record_created = verify_record_output(tx.outputs, record)
-  from_token_spend && slot_valid && cycle_valid && record_created
+  // 4. The Record row output (with its ROW token) is checked by the caller.
+  from_token_spend && slot_valid && cycle_valid
 }
 
 // =============================================================================
@@ -179,23 +255,37 @@ fn validate_create_record(
 
 fn validate_aggregate_avatar(
   tx: Transaction,
+  own_hash: ByteArray,
   pnft: AssetName,
   bioregion: ByteArray,
   cycle: Int,
-  config: RecordsConfig,
 ) -> Bool {
-  // Anyone can trigger aggregation (permissionless)
-
-  // 1. Find all TransactionRecords for this pnft and cycle in inputs
-  let records = find_avatar_records(tx.inputs, pnft, cycle)
-
+  // Anyone can trigger aggregation (permissionless).
+  // 1. Every input at this script must be an authentic (ROW) Record row for
+  //    this pnft and cycle. Datum-only rows paid straight to the address,
+  //    and rows from other addresses, are never counted.
+  let own_inputs = own_script_inputs(tx, own_hash)
+  let records =
+    list.filter_map(
+      own_inputs,
+      fn(i) {
+        when authentic_row(i.output, own_hash) is {
+          Some(Record(r)) -> Some(r)
+          _ -> None
+        }
+      },
+    )
+  let n = list.length(own_inputs)
   // 2. Calculate aggregated stats
   let stats = calculate_avatar_stats(records, pnft, bioregion, cycle)
-  // 3. Verify stats output created
-  let stats_created = verify_avatar_stats_output(tx.outputs, stats)
-  // 4. All consumed records must be from this pnft and cycle
-  let records_valid = verify_records_match(records, pnft, cycle)
-  stats_created && records_valid
+  and {
+    n >= 1,
+    list.length(records) == n,
+    verify_records_match(records, pnft, cycle),
+    // 3. One ROW survives on the stats row; the other n - 1 are burned.
+    own_mint_is_row(tx, own_hash, 1 - n),
+    row_output(tx, own_hash) == Some(AvatarStats(stats)),
+  }
 }
 
 fn calculate_avatar_stats(
@@ -308,17 +398,38 @@ fn initial_avatar_stats(
 
 fn validate_aggregate_bioregion(
   tx: Transaction,
+  own_hash: ByteArray,
   bioregion: ByteArray,
   cycle: Int,
-  config: RecordsConfig,
 ) -> Bool {
-  // 1. Find all AvatarCycleStats for this bioregion and cycle
-  let avatar_stats = find_bioregion_avatar_stats(tx.inputs, bioregion, cycle)
+  // 1. Every input at this script must be an authentic (ROW) AvatarStats row
+  //    for this bioregion and cycle.
+  let own_inputs = own_script_inputs(tx, own_hash)
+  let avatar_stats =
+    list.filter_map(
+      own_inputs,
+      fn(i) {
+        when authentic_row(i.output, own_hash) is {
+          Some(AvatarStats(s)) ->
+            if s.bioregion == bioregion && s.cycle == cycle {
+              Some(s)
+            } else {
+              None
+            }
+          _ -> None
+        }
+      },
+    )
+  let n = list.length(own_inputs)
   // 2. Calculate bioregion aggregates
   let stats = calculate_bioregion_stats(avatar_stats, bioregion, cycle)
-  // 3. Verify stats output created
-  let stats_created = verify_bioregion_stats_output(tx.outputs, stats)
-  stats_created
+  and {
+    n >= 1,
+    list.length(avatar_stats) == n,
+    // 3. One ROW survives on the bioregion row; the other n - 1 are burned.
+    own_mint_is_row(tx, own_hash, 1 - n),
+    row_output(tx, own_hash) == Some(BioregionStats(stats)),
+  }
 }
 
 fn calculate_bioregion_stats(
@@ -368,18 +479,10 @@ fn initial_bioregion_stats(
 // FINALIZE CYCLE
 // =============================================================================
 
-fn validate_finalize_cycle(
-  tx: Transaction,
-  cycle: Int,
-  config: RecordsConfig,
-) -> Bool {
-  // 1. Must be after cycle end
+fn validate_finalize_cycle(tx: Transaction, cycle: Int) -> Bool {
+  // Must be after cycle end (lower bound: the ledger guarantees now >= lo).
   expect Some(current_slot) = get_slot(tx)
-  let end = cycle_end(cycle)
-  let after_cycle = current_slot > end
-  // 2. Stats must be marked finalized
-  let stats_finalized = verify_stats_finalized(tx.outputs, cycle)
-  after_cycle && stats_finalized
+  current_slot > cycle_end(cycle)
 }
 
 // =============================================================================
@@ -417,13 +520,23 @@ fn validate_reveal(
 fn validate_attest(
   tx: Transaction,
   attest: ControlAttest,
-  own_cred: Credential,
+  own_hash: ByteArray,
 ) -> Bool {
-  expect Some(slot) = get_slot(tx)
-  attest.issuer != #"" && attest.subject != #"" && attest.expiry_slot > slot && list.has(
+  attest_fields_ok(tx, attest) && attest_token_output(tx, own_hash) == Some(
+    attest,
+  )
+}
+
+/// Issuer signed, fields non-empty, and the attestation is live for the
+/// WHOLE validity window: expiry_slot > hi of a bounded window. A wide range
+/// such as 0..50_000_100 is rejected by bounded_window, and comparing against
+/// hi (not lo) means an expired witness cannot be renewed by back-dating lo.
+fn attest_fields_ok(tx: Transaction, attest: ControlAttest) -> Bool {
+  expect Some((_lo, hi)) = bounded_window(tx)
+  attest.issuer != #"" && attest.subject != #"" && attest.expiry_slot > hi && list.has(
     tx.extra_signatories,
     attest.issuer,
-  ) && attest_written(tx, attest, own_cred)
+  )
 }
 
 /// At least `threshold` distinct keys from auth.key_hashes signed the tx.
@@ -488,23 +601,131 @@ fn find_plant(outputs: List<Output>, own_cred: Credential) -> Option<RecordDatum
   )
 }
 
-fn attest_written(
-  tx: Transaction,
-  attest: ControlAttest,
-  own_cred: Credential,
-) -> Bool {
-  list.any(
-    list.filter(tx.outputs, fn(o) { o.address.payment_credential == own_cred }),
-    fn(out) {
-      when out.datum is {
-        InlineDatum(data) ->
-          if data is wrapped: RecordsDatum {
-            when wrapped is {
-              Attest(a) -> a == attest
-              _ -> False
+/// The ControlAttest carried by the single output holding the ATTEST token.
+/// Exactly one output in the whole tx may hold it (quantity 1), at this
+/// script, with only ADA + the token, no reference script, and an inline
+/// Attest datum. Otherwise None, so the token can never leave this address
+/// and be re-paid later next to a forged datum.
+fn attest_token_output(tx: Transaction, own_hash: ByteArray) -> Option<ControlAttest> {
+  when list.filter(tx.outputs, fn(o) { quantity_of(o.value, own_hash, attest_token) != 0 }) is {
+    [out] ->
+      if token_output_ok(out, own_hash, attest_token) {
+        when out.datum is {
+          InlineDatum(data) ->
+            if data is wrapped: RecordsDatum {
+              when wrapped is {
+                Attest(a) -> Some(a)
+                _ -> None
+              }
+            } else {
+              None
             }
-          } else {
-            False
+          _ -> None
+        }
+      } else {
+        None
+      }
+    _ -> None
+  }
+}
+
+/// The UBI row carried by the single output holding the ROW token (same
+/// single-holder rule as attest_token_output). Only Record / AvatarStats /
+/// BioregionStats rows may carry ROW.
+fn row_output(tx: Transaction, own_hash: ByteArray) -> Option<RecordsDatum> {
+  when list.filter(tx.outputs, fn(o) { quantity_of(o.value, own_hash, row_token) != 0 }) is {
+    [out] ->
+      if token_output_ok(out, own_hash, row_token) {
+        authentic_row(out, own_hash)
+      } else {
+        None
+      }
+    _ -> None
+  }
+}
+
+/// At this script, value is exactly ADA + one `token`, no reference script.
+fn token_output_ok(out: Output, own_hash: ByteArray, token: ByteArray) -> Bool {
+  out.address.payment_credential == Script(own_hash) && assets.without_lovelace(
+    out.value,
+  ) == assets.from_asset(own_hash, token, 1) && out.reference_script == None
+}
+
+/// A UBI row (Record / AvatarStats / BioregionStats) at this script holding
+/// exactly one ROW token.
+fn authentic_row(out: Output, own_hash: ByteArray) -> Option<RecordsDatum> {
+  if out.address.payment_credential == Script(own_hash) && quantity_of(
+    out.value,
+    own_hash,
+    row_token,
+  ) == 1 {
+    when out.datum is {
+      InlineDatum(data) ->
+        if data is wrapped: RecordsDatum {
+          when wrapped is {
+            Record(_) -> Some(wrapped)
+            AvatarStats(_) -> Some(wrapped)
+            BioregionStats(_) -> Some(wrapped)
+            _ -> None
+          }
+        } else {
+          None
+        }
+      _ -> None
+    }
+  } else {
+    None
+  }
+}
+
+fn own_script_inputs(tx: Transaction, own_hash: ByteArray) -> List<Input> {
+  list.filter(
+    tx.inputs,
+    fn(i) { i.output.address.payment_credential == Script(own_hash) },
+  )
+}
+
+/// Nothing minted or burned under this script's policy.
+fn no_own_mint(tx: Transaction, own_hash: ByteArray) -> Bool {
+  dict.is_empty(assets.tokens(tx.mint, own_hash))
+}
+
+/// Own-policy mint is exactly `net` ROW (0 means nothing minted at all).
+fn own_mint_is_row(tx: Transaction, own_hash: ByteArray, net: Int) -> Bool {
+  let minted = dict.to_pairs(assets.tokens(tx.mint, own_hash))
+  if net == 0 {
+    minted == []
+  } else {
+    minted == [Pair(row_token, net)]
+  }
+}
+
+/// MintRow is only honoured next to a records spend whose redeemer is one of
+/// the ROW paths; that spend path checks the exact flow.
+fn row_spend_present(tx: Transaction, policy_id: PolicyId) -> Bool {
+  list.any(
+    tx.redeemers,
+    fn(p) {
+      when p.1st is {
+        Spend(oref) ->
+          when transaction.find_input(tx.inputs, oref) is {
+            Some(i) ->
+              if i.output.address.payment_credential == Script(policy_id) {
+                let raw: Data = p.2nd
+                if raw is r: RecordsRedeemer {
+                  when r is {
+                    CreateRecord { .. } -> True
+                    AggregateAvatar { .. } -> True
+                    AggregateBioregion { .. } -> True
+                    _ -> False
+                  }
+                } else {
+                  False
+                }
+              } else {
+                False
+              }
+            None -> False
           }
         _ -> False
       }
@@ -512,22 +733,13 @@ fn attest_written(
   )
 }
 
-/// Finite validity interval required. An unbounded lower bound must not
-/// default to slot 0 (that would revive expired attestations and stamp
-/// RevealRecord with slot 0).
+/// Lower bound of a bounded validity window (hi - lo <= 1 hour, see
+/// ultralife/authentic.bounded_window). Unbounded or too-wide ranges fail,
+/// so nothing here can be stamped with slot 0 or a back-dated slot.
 fn get_slot(tx: Transaction) -> Option<Int> {
-  when tx.validity_range.lower_bound.bound_type is {
-    Finite(lo) ->
-      when tx.validity_range.upper_bound.bound_type is {
-        Finite(hi) ->
-          if lo >= 0 && hi >= lo {
-            Some(lo)
-          } else {
-            None
-          }
-        _ -> None
-      }
-    _ -> None
+  when bounded_window(tx) is {
+    Some((lo, _hi)) -> Some(lo)
+    None -> None
   }
 }
 
@@ -553,54 +765,6 @@ fn verify_token_spend(tx: Transaction, policy: PolicyId) -> Bool {
   )
 }
 
-fn verify_record_output(
-  outputs: List<Output>,
-  record: TransactionRecord,
-) -> Bool {
-  list.any(
-    outputs,
-    fn(output) {
-      when output.datum is {
-        InlineDatum(data) -> {
-          expect datum: RecordsDatum = data
-          when datum is {
-            Record(r) -> r == record
-            _ -> False
-          }
-        }
-        _ -> False
-      }
-    },
-  )
-}
-
-fn find_avatar_records(
-  inputs: List<Input>,
-  pnft: AssetName,
-  cycle: Int,
-) -> List<TransactionRecord> {
-  list.filter_map(
-    inputs,
-    fn(input) {
-      when input.output.datum is {
-        InlineDatum(data) -> {
-          expect datum: RecordsDatum = data
-          when datum is {
-            Record(r) ->
-              if ( r.sender == pnft || r.recipient == pnft ) && r.cycle == cycle {
-                Some(r)
-              } else {
-                None
-              }
-            _ -> None
-          }
-        }
-        _ -> None
-      }
-    },
-  )
-}
-
 fn verify_records_match(
   records: List<TransactionRecord>,
   pnft: AssetName,
@@ -612,94 +776,6 @@ fn verify_records_match(
   )
 }
 
-fn verify_avatar_stats_output(
-  outputs: List<Output>,
-  stats: AvatarCycleStats,
-) -> Bool {
-  list.any(
-    outputs,
-    fn(output) {
-      when output.datum is {
-        InlineDatum(data) -> {
-          expect datum: RecordsDatum = data
-          when datum is {
-            AvatarStats(s) -> s == stats
-            _ -> False
-          }
-        }
-        _ -> False
-      }
-    },
-  )
-}
-
-fn find_bioregion_avatar_stats(
-  inputs: List<Input>,
-  bioregion: ByteArray,
-  cycle: Int,
-) -> List<AvatarCycleStats> {
-  // Filter avatar stats for this bioregion and cycle
-  list.filter_map(
-    inputs,
-    fn(input) {
-      when input.output.datum is {
-        InlineDatum(data) -> {
-          expect datum: RecordsDatum = data
-          when datum is {
-            AvatarStats(s) ->
-              if s.bioregion == bioregion && s.cycle == cycle {
-                Some(s)
-              } else {
-                None
-              }
-            _ -> None
-          }
-        }
-        _ -> None
-      }
-    },
-  )
-}
-
-fn verify_bioregion_stats_output(
-  outputs: List<Output>,
-  stats: BioregionCycleStats,
-) -> Bool {
-  list.any(
-    outputs,
-    fn(output) {
-      when output.datum is {
-        InlineDatum(data) -> {
-          expect datum: RecordsDatum = data
-          when datum is {
-            BioregionStats(s) -> s == stats
-            _ -> False
-          }
-        }
-        _ -> False
-      }
-    },
-  )
-}
-
-fn verify_stats_finalized(outputs: List<Output>, cycle: Int) -> Bool {
-  list.any(
-    outputs,
-    fn(output) {
-      when output.datum is {
-        InlineDatum(data) -> {
-          expect datum: RecordsDatum = data
-          when datum is {
-            // Check cycle match - stats present for this cycle means finalized
-            BioregionStats(s) -> s.cycle == cycle
-            _ -> False
-          }
-        }
-        _ -> False
-      }
-    },
-  )
-}
 // =============================================================================
 // DOCUMENTATION
 // =============================================================================
@@ -781,17 +857,39 @@ fn r_oref() -> OutputReference {
   }
 }
 
+/// Authenticity token a well-formed row of this kind carries.
+fn r_token_for(d: RecordsDatum) -> Option<ByteArray> {
+  when d is {
+    Attest(_) -> Some(attest_token)
+    Record(_) -> Some(row_token)
+    AvatarStats(_) -> Some(row_token)
+    BioregionStats(_) -> Some(row_token)
+    Plant(_) -> None
+  }
+}
+
+/// Row output. At the script, Attest / UBI rows carry their token (the
+/// authentic shape); off-script outputs carry no token.
 fn r_out(d: RecordsDatum, at_script: Bool) -> Output {
+  let base = assets.from_lovelace(2000000)
   Output {
     address: if at_script {
       address.from_script(r_script)
     } else {
       address.from_verification_key(r_other)
     },
-    value: assets.from_lovelace(2000000),
+    value: when (at_script, r_token_for(d)) is {
+      (True, Some(t)) -> assets.add(base, r_script, t, 1)
+      _ -> base
+    },
     datum: InlineDatum(d),
     reference_script: None,
   }
+}
+
+/// Datum-only row paid straight to the script (no token): the forgery shape.
+fn r_out_forged(d: RecordsDatum) -> Output {
+  Output { ..r_out(d, True), value: assets.from_lovelace(2000000) }
 }
 
 fn r_tx(spent: RecordsDatum, outputs: List<Output>, signer: ByteArray) -> Transaction {
@@ -1107,4 +1205,493 @@ test records_create_record_on_avatar_or_bioregion_stats_fails() fail {
     r,
     r_tx(bio, [], r_other),
   ) || r_spend(r_ubi_row(), r, r_tx(r_ubi_row(), [], r_other))
+}
+
+// =============================================================================
+// PRE-DEPLOY HARDENING r2 TESTS (synthetic fixtures only)
+// =============================================================================
+
+// ---------- get_slot bounded window ----------
+
+fn r_window_tx(lo: Int, hi: Int) -> Transaction {
+  Transaction { ..transaction.placeholder, validity_range: interval.between(lo, hi) }
+}
+
+test get_slot_bounded_window_ok() {
+  and {
+    get_slot(r_window_tx(r_slot, r_slot + 100)) == Some(r_slot),
+    // Exactly 3600 slots (1 h, in POSIX ms) is still accepted.
+    get_slot(r_window_tx(r_slot, r_slot + 3600000)) == Some(r_slot),
+  }
+}
+
+test get_slot_too_wide_window_rejected() {
+  and {
+    get_slot(r_window_tx(r_slot, r_slot + 3600001)) == None,
+    // Gemini round-2 spoof: 0..50_000_100 used to yield slot 0.
+    get_slot(r_window_tx(0, 50000100)) == None,
+  }
+}
+
+test get_slot_unbounded_window_rejected() {
+  let lower_open =
+    Transaction { ..transaction.placeholder, validity_range: interval.before(r_slot) }
+  let upper_open =
+    Transaction { ..transaction.placeholder, validity_range: interval.after(r_slot) }
+  get_slot(lower_open) == None && get_slot(upper_open) == None && get_slot(
+    transaction.placeholder,
+  ) == None
+}
+
+// ---------- AttestControl: expiry vs hi, token binding ----------
+
+fn r_attest_tx(
+  spent: RecordsDatum,
+  outputs: List<Output>,
+  signer: ByteArray,
+  lo: Int,
+  hi: Int,
+) -> Transaction {
+  Transaction { ..r_tx(spent, outputs, signer), validity_range: interval.between(lo, hi) }
+}
+
+test attest_expired_at_upper_bound_fails() {
+  // expiry_slot <= hi: live at lo but expired inside the window. Old code
+  // compared against lo and accepted this.
+  let a = ControlAttest { ..r_attest(r_owner), expiry_slot: r_slot + 50 }
+  !r_spend(
+    Attest(a),
+    AttestControl { attest: a },
+    r_attest_tx(Attest(a), [r_out(Attest(a), True)], r_owner, r_slot, r_slot + 100),
+  )
+}
+
+test attest_expiry_equal_to_hi_fails() {
+  let a = ControlAttest { ..r_attest(r_owner), expiry_slot: r_slot + 100 }
+  !r_spend(
+    Attest(a),
+    AttestControl { attest: a },
+    r_attest_tx(Attest(a), [r_out(Attest(a), True)], r_owner, r_slot, r_slot + 100),
+  )
+}
+
+test attest_wide_window_spoof_fails() fail {
+  // 0..50_000_100: rejected by bounded_window (expect), cannot pose as slot 0.
+  let a = ControlAttest { ..r_attest(r_owner), expiry_slot: 100 }
+  r_spend(
+    Attest(a),
+    AttestControl { attest: a },
+    r_attest_tx(Attest(a), [r_out(Attest(a), True)], r_owner, 0, 50000100),
+  )
+}
+
+test attest_unbounded_window_fails() fail {
+  let a = r_attest(r_owner)
+  r_spend(
+    Attest(a),
+    AttestControl { attest: a },
+    Transaction {
+      ..r_tx(Attest(a), [r_out(Attest(a), True)], r_owner),
+      validity_range: interval.after(r_slot),
+    },
+  )
+}
+
+test attest_renew_forged_row_without_token_fails() {
+  // Datum-only Attest row (no ATTEST token) cannot be renewed into a live one.
+  let a = r_attest(r_owner)
+  let tx =
+    Transaction {
+      ..r_tx(Attest(a), [r_out(Attest(a), True)], r_owner),
+      inputs: [Input { output_reference: r_oref(), output: r_out_forged(Attest(a)) }],
+    }
+  !r_spend(Attest(a), AttestControl { attest: a }, tx)
+}
+
+test attest_renew_token_moved_off_script_fails() {
+  let a = r_attest(r_owner)
+  let off =
+    Output {
+      ..r_out(Attest(a), False),
+      value: assets.add(assets.from_lovelace(2000000), r_script, attest_token, 1),
+    }
+  !r_spend(
+    Attest(a),
+    AttestControl { attest: a },
+    r_tx(Attest(a), [r_out_forged(Attest(a)), off], r_owner),
+  )
+}
+
+test attest_renew_extra_forged_output_ok_but_untrusted() {
+  // A second datum-only Attest output may exist, but only the token-bearing
+  // row is authentic; consumers ignore the other (ultralife/authentic).
+  let a = r_attest(r_owner)
+  r_spend(
+    Attest(a),
+    AttestControl { attest: a },
+    r_tx(Attest(a), [r_out(Attest(a), True), r_out_forged(Attest(a))], r_owner),
+  )
+}
+
+test attest_renew_with_own_mint_fails() {
+  let a = r_attest(r_owner)
+  let tx =
+    Transaction {
+      ..r_tx(Attest(a), [r_out(Attest(a), True)], r_owner),
+      mint: assets.from_asset(r_script, row_token, 1),
+    }
+  !r_spend(Attest(a), AttestControl { attest: a }, tx)
+}
+
+// ---------- MintAttest ----------
+
+fn r_mint_attest_tx(outputs: List<Output>, signer: ByteArray) -> Transaction {
+  Transaction {
+    ..transaction.placeholder,
+    outputs,
+    mint: assets.from_asset(r_script, attest_token, 1),
+    extra_signatories: [signer],
+    validity_range: interval.between(r_slot, r_slot + 100),
+  }
+}
+
+fn r_mint(r: RecordsMintRedeemer, tx: Transaction) -> Bool {
+  records.mint(r_config(), r, r_script, tx)
+}
+
+test mint_attest_issuer_ok() {
+  let a = r_attest(r_owner)
+  r_mint(MintAttest { attest: a }, r_mint_attest_tx([r_out(Attest(a), True)], r_owner))
+}
+
+test mint_attest_unsigned_fails() {
+  let a = r_attest(r_owner)
+  !r_mint(MintAttest { attest: a }, r_mint_attest_tx([r_out(Attest(a), True)], r_other))
+}
+
+test mint_attest_expired_fails() {
+  let a = ControlAttest { ..r_attest(r_owner), expiry_slot: r_slot + 100 }
+  !r_mint(MintAttest { attest: a }, r_mint_attest_tx([r_out(Attest(a), True)], r_owner))
+}
+
+test mint_attest_to_wallet_fails() {
+  let a = r_attest(r_owner)
+  let off =
+    Output {
+      ..r_out(Attest(a), False),
+      value: assets.add(assets.from_lovelace(2000000), r_script, attest_token, 1),
+    }
+  !r_mint(MintAttest { attest: a }, r_mint_attest_tx([off], r_owner))
+}
+
+test mint_attest_datum_mismatch_fails() {
+  let a = r_attest(r_owner)
+  let b = ControlAttest { ..a, subject: "other_subject" }
+  !r_mint(MintAttest { attest: a }, r_mint_attest_tx([r_out(Attest(b), True)], r_owner))
+}
+
+test mint_attest_two_tokens_fails() {
+  let a = r_attest(r_owner)
+  let tx =
+    Transaction {
+      ..r_mint_attest_tx([r_out(Attest(a), True)], r_owner),
+      mint: assets.from_asset(r_script, attest_token, 2),
+    }
+  !r_mint(MintAttest { attest: a }, tx)
+}
+
+test mint_attest_on_non_attest_datum_fails() {
+  let a = r_attest(r_owner)
+  let row =
+    Output {
+      ..r_out(Plant(r_plant(r_owner, r_commit1)), True),
+      value: assets.add(assets.from_lovelace(2000000), r_script, attest_token, 1),
+    }
+  !r_mint(MintAttest { attest: a }, r_mint_attest_tx([row], r_owner))
+}
+
+// ---------- RevokeAttest / BurnTokens ----------
+
+fn r_revoke_tx(a: ControlAttest, signer: ByteArray, burn: Int) -> Transaction {
+  Transaction {
+    ..r_tx(Attest(a), [], signer),
+    mint: assets.from_asset(r_script, attest_token, burn),
+  }
+}
+
+test revoke_attest_issuer_ok() {
+  let a = r_attest(r_owner)
+  let tx = r_revoke_tx(a, r_owner, -1)
+  r_spend(Attest(a), RevokeAttest, tx) && r_mint(BurnTokens, tx)
+}
+
+test revoke_attest_stranger_fails() {
+  let a = r_attest(r_owner)
+  !r_spend(Attest(a), RevokeAttest, r_revoke_tx(a, r_other, -1))
+}
+
+test revoke_attest_without_burn_fails() {
+  let a = r_attest(r_owner)
+  !r_spend(Attest(a), RevokeAttest, r_revoke_tx(a, r_owner, 0))
+}
+
+test revoke_on_plant_row_fails() fail {
+  let p = Plant(r_plant(r_owner, r_commit1))
+  r_spend(p, RevokeAttest, r_tx(p, [], r_owner))
+}
+
+test burn_tokens_rejects_positive_mint() {
+  let a = r_attest(r_owner)
+  !r_mint(BurnTokens, r_mint_attest_tx([r_out(Attest(a), True)], r_owner))
+}
+
+// ---------- CreateRecord / MintRow ----------
+
+fn r_record(slot: Int) -> TransactionRecord {
+  TransactionRecord {
+    sender: "pnft_a",
+    sender_bioregion: "b",
+    recipient: "pnft_b",
+    recipient_bioregion: "b",
+    amount: 10,
+    tx_type_code: 0,
+    compound_flows: [],
+    impact_accrued_to: "pnft_a",
+    slot,
+    cycle: current_cycle(slot),
+  }
+}
+
+fn r_seed_input() -> Input {
+  Input {
+    output_reference: r_oref(),
+    output: Output {
+      address: address.from_script(r_script),
+      value: assets.from_lovelace(2000000),
+      datum: transaction.NoDatum,
+      reference_script: None,
+    },
+  }
+}
+
+fn r_ultra_input() -> Input {
+  Input {
+    output_reference: OutputReference {
+      transaction_id: #"f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2",
+      output_index: 0,
+    },
+    output: Output {
+      address: address.from_verification_key(r_owner),
+      value: assets.add(assets.from_lovelace(2000000), r_config().token_policy, "ULTRA", 5),
+      datum: transaction.NoDatum,
+      reference_script: None,
+    },
+  }
+}
+
+fn r_create_tx(rec: TransactionRecord, outputs: List<Output>, row_minted: Int) -> Transaction {
+  let redeemer: Data = CreateRecord { record: rec }
+  Transaction {
+    ..transaction.placeholder,
+    inputs: [r_seed_input(), r_ultra_input()],
+    outputs,
+    mint: if row_minted == 0 {
+      assets.zero
+    } else {
+      assets.from_asset(r_script, row_token, row_minted)
+    },
+    redeemers: [Pair(Spend(r_oref()), redeemer)],
+    extra_signatories: [r_owner],
+    validity_range: interval.between(r_slot, r_slot + 100),
+  }
+}
+
+fn r_create(rec: TransactionRecord, tx: Transaction) -> Bool {
+  records.spend(r_config(), None, CreateRecord { record: rec }, r_oref(), tx)
+}
+
+test create_record_mints_one_row_ok() {
+  let rec = r_record(r_slot)
+  let tx = r_create_tx(rec, [r_out(Record(rec), True)], 1)
+  r_create(rec, tx) && r_mint(MintRow, tx)
+}
+
+test create_record_without_row_mint_fails() {
+  let rec = r_record(r_slot)
+  !r_create(rec, r_create_tx(rec, [r_out_forged(Record(rec))], 0))
+}
+
+test create_record_row_to_wallet_fails() {
+  let rec = r_record(r_slot)
+  let off =
+    Output {
+      ..r_out(Record(rec), False),
+      value: assets.add(assets.from_lovelace(2000000), r_script, row_token, 1),
+    }
+  !r_create(rec, r_create_tx(rec, [off], 1))
+}
+
+test create_record_two_rows_fails() {
+  let rec = r_record(r_slot)
+  !r_create(rec, r_create_tx(rec, [r_out(Record(rec), True)], 2))
+}
+
+test mint_row_without_row_spend_fails() {
+  // ROW cannot be minted next to a non-ROW records spend (e.g. PostRecord).
+  let rec = r_record(r_slot)
+  let post: Data = PostRecord { record: r_plant(r_owner, r_commit1) }
+  let tx =
+    Transaction {
+      ..r_create_tx(rec, [r_out(Record(rec), True)], 1),
+      redeemers: [Pair(Spend(r_oref()), post)],
+    }
+  !r_mint(MintRow, tx)
+}
+
+test mint_row_rejects_attest_token() {
+  let rec = r_record(r_slot)
+  let tx =
+    Transaction {
+      ..r_create_tx(rec, [r_out(Record(rec), True)], 1),
+      mint: assets.from_asset(r_script, attest_token, 1),
+    }
+  !r_mint(MintRow, tx)
+}
+
+// ---------- AggregateAvatar: only authentic ROW rows count ----------
+
+fn r_row_input(idx: Int, out: Output) -> Input {
+  Input {
+    output_reference: OutputReference {
+      transaction_id: #"f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3",
+      output_index: idx,
+    },
+    output: out,
+  }
+}
+
+fn r_agg_tx(ins: List<Input>, outputs: List<Output>, net: Int) -> Transaction {
+  Transaction {
+    ..transaction.placeholder,
+    inputs: ins,
+    outputs,
+    mint: if net == 0 {
+      assets.zero
+    } else {
+      assets.from_asset(r_script, row_token, net)
+    },
+    validity_range: interval.between(r_slot, r_slot + 100),
+  }
+}
+
+fn r_agg(first: TransactionRecord, tx: Transaction) -> Bool {
+  records.spend(
+    r_config(),
+    Some(Record(first)),
+    AggregateAvatar { pnft: "pnft_a", bioregion: "b", cycle: first.cycle },
+    OutputReference {
+      transaction_id: #"f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3",
+      output_index: 0,
+    },
+    tx,
+  )
+}
+
+test aggregate_avatar_two_authentic_rows_ok() {
+  let r1 = r_record(r_slot)
+  let r2 = TransactionRecord { ..r1, amount: 7 }
+  let stats = calculate_avatar_stats([r1, r2], "pnft_a", "b", r1.cycle)
+  let tx =
+    r_agg_tx(
+      [r_row_input(0, r_out(Record(r1), True)), r_row_input(1, r_out(Record(r2), True))],
+      [r_out(AvatarStats(stats), True)],
+      -1,
+    )
+  r_agg(r1, tx) && r_mint(BurnTokens, tx)
+}
+
+test aggregate_avatar_forged_record_input_fails() {
+  // A datum-only Record paid to the script must not inflate the stats.
+  let r1 = r_record(r_slot)
+  let fake = TransactionRecord { ..r1, amount: 1000000 }
+  let stats = calculate_avatar_stats([r1, fake], "pnft_a", "b", r1.cycle)
+  let tx =
+    r_agg_tx(
+      [r_row_input(0, r_out(Record(r1), True)), r_row_input(1, r_out_forged(Record(fake)))],
+      [r_out(AvatarStats(stats), True)],
+      0,
+    )
+  !r_agg(r1, tx)
+}
+
+test aggregate_avatar_wallet_record_input_ignored_fails() {
+  // Records held at a wallet are not rows; counting them would let anyone
+  // pass in arbitrary datums. Stats that include them do not validate.
+  let r1 = r_record(r_slot)
+  let fake = TransactionRecord { ..r1, amount: 1000000 }
+  let stats = calculate_avatar_stats([r1, fake], "pnft_a", "b", r1.cycle)
+  let tx =
+    r_agg_tx(
+      [r_row_input(0, r_out(Record(r1), True)), r_row_input(1, r_out(Record(fake), False))],
+      [r_out(AvatarStats(stats), True)],
+      0,
+    )
+  !r_agg(r1, tx)
+}
+
+test aggregate_avatar_wrong_burn_fails() {
+  let r1 = r_record(r_slot)
+  let r2 = TransactionRecord { ..r1, amount: 7 }
+  let stats = calculate_avatar_stats([r1, r2], "pnft_a", "b", r1.cycle)
+  let tx =
+    r_agg_tx(
+      [r_row_input(0, r_out(Record(r1), True)), r_row_input(1, r_out(Record(r2), True))],
+      [r_out(AvatarStats(stats), True)],
+      0,
+    )
+  !r_agg(r1, tx)
+}
+
+test aggregate_avatar_stats_without_row_fails() {
+  let r1 = r_record(r_slot)
+  let stats = calculate_avatar_stats([r1], "pnft_a", "b", r1.cycle)
+  let tx =
+    r_agg_tx([r_row_input(0, r_out(Record(r1), True))], [r_out_forged(AvatarStats(stats))], 0)
+  !r_agg(r1, tx)
+}
+
+// ---------- FinalizeCycle ----------
+
+test finalize_cycle_carries_row_ok() {
+  let b =
+    BioregionCycleStats {
+      bioregion: "b",
+      cycle: 0,
+      internal_volume: 1,
+      export_volume: 0,
+      import_volume: 0,
+      total_volume: 1,
+      unique_participants: 1,
+      labor_transactions: 0,
+      net_impact: 0,
+      active_count: 1,
+    }
+  let lo = cycle_end(0) + 1
+  let tx =
+    Transaction {
+      ..r_tx(BioregionStats(b), [r_out(BioregionStats(b), True)], r_other),
+      validity_range: interval.between(lo, lo + 100),
+    }
+  let early =
+    Transaction { ..tx, validity_range: interval.between(r_slot, r_slot + 100) }
+  let tampered =
+    Transaction {
+      ..tx,
+      outputs: [r_out(BioregionStats(BioregionCycleStats { ..b, total_volume: 99 }), True)],
+    }
+  and {
+    r_spend(BioregionStats(b), FinalizeCycle { cycle: 0 }, tx),
+    !r_spend(BioregionStats(b), FinalizeCycle { cycle: 0 }, early),
+    !r_spend(BioregionStats(b), FinalizeCycle { cycle: 0 }, tampered),
+  }
 }

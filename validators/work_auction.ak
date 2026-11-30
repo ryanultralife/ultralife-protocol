@@ -27,10 +27,8 @@ use cardano/assets.{AssetName, PolicyId, Value, flatten, quantity_of}
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Transaction,
 }
-use ultralife/control.{
-  ControlAttest, ControlBlock, control_allows, control_well_formed,
-  person_class_covers,
-}
+use ultralife/authentic.{authentic_attests, control_live, person_class_live}
+use ultralife/control.{ControlBlock, control_well_formed}
 use ultralife/types.{
   ActivityImpact, AssetActivityRecord, CompoundCode, CompoundFlow, MassUnit,
   MeasurementMethod, PnftDatum, Standard, Steward, VerificationLevel, Verified,
@@ -329,12 +327,10 @@ pub type WorkAuctionRedeemer {
     evidence_hash: ByteArray,
     actual_impacts: List<CompoundFlow>,
   }
-  /// Verify work (authorized verifiers only)
-  VerifyWork {
-    escrow_id: ByteArray,
-    verification_result: VerificationResult,
-    attests: List<ControlAttest>,
-  }
+  /// Verify work (authorized verifiers only). Control attestations are NOT
+  /// taken from the redeemer (caller-supplied, forgeable): they are read from
+  /// reference inputs at records_contract carrying an ATTEST token.
+  VerifyWork { escrow_id: ByteArray, verification_result: VerificationResult }
   // === Payment ===
   /// Release payment (after verification)
   ReleasePayment { escrow_id: ByteArray }
@@ -479,15 +475,8 @@ validator work_auction(config: WorkAuctionConfig) {
           actual_impacts,
           config,
         )
-      VerifyWork { escrow_id, verification_result, attests } ->
-        validate_verify_work(
-          tx,
-          datum,
-          escrow_id,
-          verification_result,
-          attests,
-          config,
-        )
+      VerifyWork { escrow_id, verification_result } ->
+        validate_verify_work(tx, datum, escrow_id, verification_result, config)
       // === Payment ===
       ReleasePayment { escrow_id } ->
         validate_release_payment(tx, datum, escrow_id, config)
@@ -826,7 +815,6 @@ fn validate_verify_work(
   datum: Option<WorkAuctionDatum>,
   escrow_id: ByteArray,
   verification_result: VerificationResult,
-  attests: List<ControlAttest>,
   config: WorkAuctionConfig,
 ) -> Bool {
   // 1. Must have escrow in WorkSubmitted status
@@ -893,12 +881,14 @@ fn validate_verify_work(
         // Escrow goes to dispute or refund
         True
     }
-  let slot = get_current_slot(tx)
+  // Token-authenticated attestations only, judged live at the validity
+  // upper bound (unbounded range: only Unrestricted control passes).
+  let attests = authentic_attests(tx, config.records_contract)
   let control_ok =
-    control_allows(escrow.control, attests, slot, escrow.asset) && person_class_covers(
-      escrow.control.class,
+    control_live(escrow.control, attests, tx, escrow.asset) && person_class_live(
+      escrow.control,
       attests,
-      slot,
+      tx,
     )
   let hooks =
     when verification_result is {
