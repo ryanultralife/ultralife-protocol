@@ -1,0 +1,16 @@
+{
+  "name": "ultralife-preprod-rehearsal",
+  "private": true,
+  "type": "module",
+  "description": "Unsigned-CBOR preprod rehearsal harness for pnft + provenance_anchor (docs/PREPROD_TEST_PLAN.md). Never signs.",
+  "scripts": {
+    "dry-run": "node preprod-provenance-rehearsal.mjs --mode=dry-run",
+    "offline-sim": "node preprod-provenance-rehearsal.mjs --mode=offline-sim",
+    "vectors": "node gen-provenance-vectors.mjs"
+  },
+  "dependencies": {
+    "@emurgo/cardano-serialization-lib-nodejs": "14.1.2",
+    "@meshsdk/core": "1.9.2",
+    "@noble/hashes": "2.4.0"
+  }
+}

@@ -33,3 +33,8 @@ scripts/interaction-test-results.json
 scripts/e2e-results.json
 scripts/error-test-results.json
 .claude/
+
+# Preprod rehearsal harness (deps, unsigned tx files, local state)
+scripts/preprod-rehearsal/node_modules/
+scripts/preprod-rehearsal/rehearsal-out/
+scripts/preprod-rehearsal/deployment-preprod-rehearsal.json
