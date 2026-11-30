@@ -516,3 +516,14 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
 - B5 Migrate fail-closed in v1 (successor script was not executed; typo hashes would brick the stream).
 - Should-fixes: reject empty_root when leaf_count > 0; monotonic anchored_at; re-check PnftDatum.owner on Anchor; records get_slot requires a finite interval; single own-script input on Post/Reveal/Attest; CI Aiken pin 1.1.21 → 1.1.23; portal honesty copy from fix/portal-honesty-zk-copy with "Once live, provenance only…"; stale open-question phrases in the spec body pointed at Locked Decisions.
 - Status: unit-tested only after this patch. Not deployed. No preprod anchor txs. pnft.ak unique asset-name fix still a pre-deploy gate. memory.ak MarkEmergence/Archive spend-binding deferred.
+
+## 2026-11-29 9:05 PM PT: UP-4 pre-deploy hardening r2 (branch `grok-bot/predeploy-hardening-r2`)
+- Base: `main` at `1eef2bb` (PR #23, Gemini round-2 GO). CI on `1eef2bb`: green (Aiken 1.1.23).
+- Landed (unit-tested with `aiken check` only):
+  - `records.ak`: validity window bounded to 3600 slots (3,600,000 POSIX ms); attests must have `expiry_slot > hi`; `ATTEST` / `ROW` authenticity tokens minted by records itself; new `RevokeAttest`.
+  - Consumers (isotope, work_auction, ubi) trust token-carrying rows only.
+  - `memory.ak`: bounded slot; `MarkEmergence` / `Archive` / `Resonate` bound to the spent datum.
+  - `pnft.ak`: seed-derived unique `pnft_id`.
+  - `provenance_anchor.ak`: `CloseStream` bound to the current `PnftDatum.owner`.
+  - `leaf_hash` `domain_ok` guard; spec parity sync; `docs/PREPROD_TEST_PLAN.md`.
+- Not done: nothing is deployed or executed on preprod, and there are no tx hashes. All script hashes change (new pNFT policy), so the old preprod pNFT is under the old policy. Cross-vendor review is still owed. Labor loop not live; Basic cannot transact. No mainnet. Ryan signs merges.
