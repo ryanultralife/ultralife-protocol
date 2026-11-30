@@ -101,11 +101,17 @@ function getVerificationKeyHash(address) {
   }
 }
 
-function generatePnftId() {
-  // Generate unique pNFT ID: pnft_ + timestamp + random bytes
-  const timestamp = Date.now().toString(36);
-  const random = crypto.randomBytes(8).toString('hex');
-  return `pnft_${timestamp}_${random}`;
+/**
+ * Seed-derived pNFT asset name (hex), mirroring validators/pnft.ak
+ * pnft_id_from_seed: "pn" (0x706e) || tx_id[0..28] || u16be(output_index).
+ * The seed UTxO must be spent by the mint tx (one-shot => unique name).
+ */
+export function pnftIdFromSeed(txHash, outputIndex) {
+  if (!/^[0-9a-fA-F]{64}$/.test(txHash)) throw new Error('seed txHash must be 32 bytes hex');
+  if (!Number.isInteger(outputIndex) || outputIndex < 0 || outputIndex > 0xffff) {
+    throw new Error('seed outputIndex must fit in 2 bytes');
+  }
+  return '706e' + txHash.slice(0, 56).toLowerCase() + outputIndex.toString(16).padStart(4, '0');
 }
 
 function formatAda(lovelace) {
@@ -125,7 +131,7 @@ function buildPnftDatum(pnftId, owner, level, options = {}) {
   return {
     constructor: 0,
     fields: [
-      { bytes: Buffer.from(pnftId).toString('hex') },         // pnft_id: ByteArray
+      { bytes: options.pnftIdHex || Buffer.from(pnftId).toString('hex') }, // pnft_id: ByteArray (seed-derived hex)
       { bytes: owner },                                        // owner: VerificationKeyHash
       { constructor: VERIFICATION_LEVELS[level], fields: [] }, // level: VerificationLevel
       options.bioregion                                        // bioregion: Option<ByteArray>
@@ -248,9 +254,8 @@ async function main() {
     process.exit(1);
   }
 
-  // Generate pNFT ID
-  const pnftId = generatePnftId();
-  log.info(`pNFT ID: ${pnftId}`);
+  // pNFT ID is derived from the seed UTxO once it is selected below.
+  let pnftId = '(derived from seed UTxO)';
   log.info(`Level: ${level}`);
 
   // Get current slot for timestamp fields
@@ -261,14 +266,15 @@ async function main() {
   const ownerHash = getVerificationKeyHash(address);
   log.info(`Owner key hash: ${ownerHash.slice(0, 20)}...`);
 
-  // Build pNFT datum
-  const datum = buildPnftDatum(pnftId, ownerHash, level, {
+  // Build pNFT datum (rebuilt with the seed-derived pnft_id after UTxO selection)
+  const datumOptions = {
     dnaHash: dnaHash ? Buffer.from(dnaHash).toString('hex') : null,
     bioregion: bioregion ? Buffer.from(bioregion).toString('hex') : null,
     guardian: guardian ? Buffer.from(guardian).toString('hex') : null,
     wardSince: level === 'Ward' ? currentSlot : null,
     currentSlot: currentSlot,
-  });
+  };
+  let datum = buildPnftDatum(pnftId, ownerHash, level, datumOptions);
 
   // Record pNFT
   const pnftRecord = {
@@ -335,17 +341,8 @@ async function main() {
   log.info(`Policy ID: ${policyId}`);
   log.info(`Config type: ${applied.configTypeName || 'none'}`);
 
-  // Asset name is the pNFT ID in hex
-  const assetNameHex = stringToHex(pnftId);
-  log.info(`Asset name (hex): ${assetNameHex.slice(0, 32)}...`);
-
-  // Build minting redeemer (MintBasic { owner: VerificationKeyHash })
-  const mintRedeemer = {
-    constructor: 0,  // MintBasic variant
-    fields: [
-      { bytes: ownerHash },  // owner field
-    ],
-  };
+  // Asset name = seed-derived pnft_id (set after the seed UTxO is selected)
+  let assetNameHex;
 
   // Build the minting transaction
   log.info('Building minting transaction...');
@@ -395,7 +392,30 @@ async function main() {
   const inputLovelace = selectedUtxo.output.amount.find(a => a.unit === 'lovelace')?.quantity || '0';
   log.info(`Using input UTxO: ${selectedUtxo.input.txHash.slice(0, 16)}...#${selectedUtxo.input.outputIndex} (${formatAda(inputLovelace)})`);
 
-  // Provide full UTxO details to txIn for proper handling
+  // Seed-derived unique pnft_id (validators/pnft.ak pnft_id_from_seed).
+  assetNameHex = pnftIdFromSeed(selectedUtxo.input.txHash, selectedUtxo.input.outputIndex);
+  pnftId = assetNameHex;
+  datum = buildPnftDatum(pnftId, ownerHash, level, { ...datumOptions, pnftIdHex: assetNameHex });
+  pnftRecord.id = pnftId;
+  pnftRecord.datum = datum;
+  log.info(`pNFT ID / asset name (hex): ${assetNameHex}`);
+
+  // Minting redeemer: MintBasic { owner, seed: OutputReference }
+  const mintRedeemer = {
+    constructor: 0,  // MintBasic variant
+    fields: [
+      { bytes: ownerHash },  // owner
+      {
+        constructor: 0,      // OutputReference { transaction_id, output_index }
+        fields: [
+          { bytes: selectedUtxo.input.txHash },
+          { int: selectedUtxo.input.outputIndex },
+        ],
+      },
+    ],
+  };
+
+  // Provide full UTxO details to txIn for proper handling (this is the seed)
   txBuilder.txIn(
     selectedUtxo.input.txHash,
     selectedUtxo.input.outputIndex,

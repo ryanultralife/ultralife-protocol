@@ -286,7 +286,7 @@ export class UltraLifeMcpServer {
       general: {
         summary: 'UltraLife Protocol is a bioregion-based economic system on Cardano',
         key_concepts: ['pNFT (identity)', 'Bioregions', 'Offerings', 'Collectives', 'Impact tracking', 'UBI'],
-        how_it_works: 'Preprod: users can mint a Basic pNFT (unsigned tx, Ryan signs). Basic cannot transact. DNA-verified Standard, work_auction labor loop, and UBI are protocol spec, not live until preprod hashes exist.',
+        how_it_works: 'Preprod: users can mint a Basic pNFT (unsigned tx, the user wallet signs). Basic cannot transact. DNA-verified Standard, work_auction labor loop, and UBI are protocol spec, not live until preprod hashes exist.',
       },
       identity: {
         what: 'pNFT (Personal NFT) - on-chain identity. Live mint is Basic (not DNA-verified). Standard/DNA is spec, not live.',
@@ -356,7 +356,7 @@ export class UltraLifeMcpServer {
     if (args.dna_hash || args.verification_proof) {
       return {
         status: 'BLOCKED',
-        reason: 'This tool mints Basic only. Do not pass a DNA hash or verification proof. Standard upgrade is a separate Ryan-signed path. No fake DNA.',
+        reason: 'This tool mints Basic only. Do not pass a DNA hash or verification proof. Standard upgrade is a separate oracle-attested path (spec only, not offered). No fake DNA.',
         submitted_tx_hash: null,
       };
     }
@@ -1082,7 +1082,7 @@ export class UltraLifeMcpServer {
       return {
         ...(result.unsigned as object),
         summary: result.summary,
-        next_step: 'Ryan signs this preprod transaction. MCP does not submit and does not invent a tx hash.',
+        next_step: 'The user wallet signs this preprod transaction. MCP does not submit and does not invent a tx hash.',
       };
     }
     if (result.tx) {

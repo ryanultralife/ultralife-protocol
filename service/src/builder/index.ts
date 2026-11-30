@@ -199,7 +199,7 @@ export class UltraLifeTxBuilder {
 
   /**
    * Build UNSIGNED tx to mint a Basic pNFT (MintBasic).
-   * Not DNA-verified. Standard upgrade is a separate Ryan-signed path.
+   * Not DNA-verified. Standard upgrade is a separate oracle-attested path (spec only, not offered).
    * Refuses dnaHash / verificationProof / non-Basic level. No fake DNA.
    */
   async buildMintPnft(params: {
@@ -212,21 +212,32 @@ export class UltraLifeTxBuilder {
 
     if (params.dnaHash || params.verificationProof || (params.level && params.level !== 'Basic')) {
       throw new Error(
-        'buildMintPnft mints Basic only (MintBasic, dna_hash None). Do not pass DNA or a higher level. Standard is Ryan-signed UpgradeStandard, not this builder.'
+        'buildMintPnft mints Basic only (MintBasic, dna_hash None). Do not pass DNA or a higher level. Standard is the oracle-attested UpgradeStandard path (spec only), not this builder.'
       );
     }
 
-    const pnftId = this.generateId('pnft');
-    const assetName = fromText(pnftId);
     const policyId = this.config.contracts.pnft_policy;
     const owner = this.addressToKeyHash(params.userAddress);
+
+    // One-shot seed: a plain ADA-only UTxO of the user's wallet. pnft.ak
+    // requires the seed to be spent here and derives the asset name from it,
+    // so every pNFT name is unique (no caller-chosen ids).
+    const walletUtxos = await this.lucid.utxosAt(params.userAddress);
+    const seed = walletUtxos.find(
+      (u) => Object.keys(u.assets).length === 1 && !u.scriptRef && !u.datum && !u.datumHash
+    );
+    if (!seed) {
+      throw new Error('buildMintPnft needs an ADA-only UTxO in the user wallet to use as the one-shot seed');
+    }
+    const pnftId = pnftIdFromSeed(seed.txHash, seed.outputIndex); // hex, 32 bytes
+    const assetName = pnftId;
 
     // PnftDatum: pnft_id, owner, level, bioregion, dna_hash, guardian, ward_since, created_at, upgraded_at, consumer_impact, nutrition_profile
     const currentSlot = BigInt(Math.floor(Date.now() / 1000));
     const none = new Constr(1, []);
     const datum = Data.to(new Constr(0, [
-      fromHex(pnftId),
-      fromHex(owner),
+      pnftId,
+      owner,
       new Constr(0, []),                             // level = Basic
       none,                                          // bioregion = None
       none,                                          // dna_hash = None (Basic)
@@ -236,48 +247,46 @@ export class UltraLifeTxBuilder {
       none,                                          // upgraded_at = None
       none,                                          // consumer_impact = None
       none,                                          // nutrition_profile = None
-    ]) as unknown as Data);
+    ]));
 
-    // MintBasic { owner }
+    // MintBasic { owner, seed: OutputReference { transaction_id, output_index } }
     const redeemer = Data.to(new Constr(0, [
-      fromHex(owner),
-    ]) as unknown as Data);
+      owner,
+      new Constr(0, [seed.txHash, BigInt(seed.outputIndex)]),
+    ]));
 
     // Get reference script UTxO
     const refScript = await this.getRefScriptUtxo('pnft_mint');
 
-    // Build transaction
+    // Build transaction. pnft.ak requires the pNFT at the owner's own
+    // VerificationKey address with the Basic datum, and the owner's signature.
     const tx = await this.lucid
       .newTx()
+      .collectFrom([seed])
       .mintAssets(
         { [policyId + assetName]: 1n },
         redeemer
       )
       .readFrom([refScript])
-      .payToContract(
-        this.config.contracts.pnft_spend,
+      .payToAddressWithData(
+        params.userAddress,
         { inline: datum },
         { [policyId + assetName]: 1n }
       )
-      // Bootstrap grant: 50 tokens
-      .payToAddress(
-        params.userAddress,
-        { [this.config.contracts.token_policy]: 50_000_000n }
-      )
+      .addSignerKey(owner)
       .complete();
 
     return {
       tx,
       summary: {
         action: 'Mint pNFT',
-        description: `Mint Basic pNFT (wallet signature only, not DNA-verified). Unsigned. Ryan signs.`,
+        description: `Mint Basic pNFT (wallet signature only, not DNA-verified). Unsigned. User wallet must sign.`,
         pnftId,
         costs: {
           ada: '~2 ADA (min UTxO + fees)',
         },
         receives: {
           pnft: `${policyId}${assetName}`,
-          tokens: 50_000_000n,
         },
       },
     };
@@ -1053,7 +1062,7 @@ export class UltraLifeTxBuilder {
   async buildPostJob(params: Record<string, unknown>): Promise<{ tx?: unknown; summary: TxSummary; unsigned?: WorkAuctionBuildResult }> {
     return this.buildWorkAuctionAction('post_job', params, {
       action: 'Post Job',
-      description: 'UNSIGNED CreateRequest — Ryan must sign on preprod',
+      description: 'UNSIGNED CreateRequest — user wallet must sign on preprod',
       costs: { ada: '~2.5 ADA' },
     });
   }
@@ -1061,7 +1070,7 @@ export class UltraLifeTxBuilder {
   async buildBid(params: Record<string, unknown>): Promise<{ tx?: unknown; summary: TxSummary; unsigned?: WorkAuctionBuildResult }> {
     return this.buildWorkAuctionAction('bid', params, {
       action: 'Bid',
-      description: 'UNSIGNED SubmitBid — Ryan must sign',
+      description: 'UNSIGNED SubmitBid — user wallet must sign',
       costs: { ada: '~2 ADA' },
     });
   }
@@ -1247,3 +1256,15 @@ export type { WorkAuctionBuildResult, WorkAuctionAction } from './work-auction.j
 export { buildWorkAuction, loadWorkAuctionDatums } from './work-auction.js';
 
 export default UltraLifeTxBuilder;
+
+/**
+ * Seed-derived pNFT asset name (hex), mirroring validators/pnft.ak
+ * pnft_id_from_seed: "pn" (0x706e) || tx_id[0..28] || u16be(output_index).
+ */
+export function pnftIdFromSeed(txHash: string, outputIndex: number): string {
+  if (!/^[0-9a-fA-F]{64}$/.test(txHash)) throw new Error('seed txHash must be 32 bytes hex');
+  if (!Number.isInteger(outputIndex) || outputIndex < 0 || outputIndex > 0xffff) {
+    throw new Error('seed outputIndex must fit in 2 bytes');
+  }
+  return '706e' + txHash.slice(0, 56).toLowerCase() + outputIndex.toString(16).padStart(4, '0');
+}

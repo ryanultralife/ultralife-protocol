@@ -63,8 +63,8 @@ export interface WardAttestation {
 }
 
 export type PnftRedeemer =
-  | { MintBasic: { owner: string } }
-  | { MintWard: { ward_owner: string; guardian_pnft: AssetName; ward_attestation: WardAttestation } }
+  | { MintBasic: { owner: string; seed: { transaction_id: string; output_index: number } } }
+  | { MintWard: { ward_owner: string; guardian_pnft: AssetName; ward_attestation: WardAttestation; seed: { transaction_id: string; output_index: number } } }
   | { UpgradeStandard: { dna_hash: ByteArray; attestations: ByteArray[] } }
   | { UpgradeWardToStandard: { ward_pnft: AssetName; dna_hash: ByteArray; attestations: ByteArray[]; ward_signature: ByteArray } }
   | { UpgradeVerified: { residency_proof: string } }

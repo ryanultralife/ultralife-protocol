@@ -16,7 +16,7 @@ UltraLife Protocol is a bioregion-based economic system on Cardano where:
 IDENTITY (pNFT):
 - pNFT = Personal NFT, on-chain identity. Spec is one per human after DNA uniqueness; that is not live.
 - Live today (preprod): Basic mint via CLI. Basic cannot transact or bid (can_transact is level != Basic).
-- Standard (DNA-verified) is protocol spec, not offered. Do not invent a DNA hash. Ryan signs any mint/upgrade.
+- Standard (DNA-verified) is protocol spec, not offered. Do not invent a DNA hash. The user wallet signs any mint/upgrade (no founder/admin key).
 - Spec levels: Basic → Standard (DNA) → Verified (bioregion) → Steward (community)
 - Labor loop is NOT live until bid-escrow-pay has preprod tx hashes.
 
@@ -339,7 +339,7 @@ const TOOLS: Tool[] = [
   // === WORK AUCTION (unsigned txs; not local JSON) ===
   {
     name: 'post_job',
-    description: 'Build an UNSIGNED preprod CreateRequest tx for work_auction. Basic pNFTs are refused (can_transact). Minimum level: Standard. Does not submit; Ryan must sign. Not a local JSON write.',
+    description: 'Build an UNSIGNED preprod CreateRequest tx for work_auction. Basic pNFTs are refused (can_transact). Minimum level: Standard. Does not submit; user wallet must sign. Not a local JSON write.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -468,12 +468,12 @@ const TOOLS: Tool[] = [
   // === TRANSACTION BUILDING TOOLS ===
   {
     name: 'build_mint_pnft',
-    description: 'Build an UNSIGNED preprod tx to mint a Basic pNFT (wallet signature only). Not DNA-verified. Does not submit. Ryan must sign. Do not invent a DNA hash.',
+    description: 'Build an UNSIGNED preprod tx to mint a Basic pNFT (wallet signature only). Not DNA-verified. Does not submit. User wallet must sign. Do not invent a DNA hash.',
     inputSchema: {
       type: 'object',
       properties: {
         user_address: { type: 'string', description: 'The wallet address for the new pNFT' },
-        dna_hash: { type: 'string', description: 'Optional. Omit for Basic mint. Do not invent a test_ hash. Standard upgrade is Ryan-signed with a real unique hash, not this tool.' },
+        dna_hash: { type: 'string', description: 'Optional. Omit for Basic mint. Do not invent a test_ hash. Standard upgrade is oracle-attested with a real unique hash (spec only), not this tool.' },
         verification_proof: { type: 'string', description: 'Optional. Omit for Basic. Do not invent testnet_proof.' },
       },
       required: ['user_address'],
