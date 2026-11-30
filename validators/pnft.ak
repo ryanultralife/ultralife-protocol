@@ -66,6 +66,9 @@ pub type PnftRedeemer {
   MintBasic {
     /// Owner's verification key hash
     owner: VerificationKeyHash,
+    /// One-shot seed UTxO spent by this tx. pnft_id = pnft_id_from_seed(seed),
+    /// so every minted asset name is unique under this policy.
+    seed: OutputReference,
   }
   /// Mint ward pNFT (guardian-linked, pre-DNA)
   MintWard {
@@ -75,6 +78,8 @@ pub type PnftRedeemer {
     guardian_pnft: AssetName,
     /// Birth attestation from authorized witness
     ward_attestation: WardAttestation,
+    /// One-shot seed UTxO spent by this tx (same unique-name rule as MintBasic).
+    seed: OutputReference,
   }
   /// Upgrade from Basic to Standard (DNA verification)
   UpgradeStandard {
@@ -179,14 +184,15 @@ pub type WitnessType {
 validator pnft_policy(config: PnftConfig) {
   mint(redeemer: PnftRedeemer, policy_id: PolicyId, tx: Transaction) {
     when redeemer is {
-      MintBasic { owner } -> validate_mint_basic(tx, policy_id, owner)
-      MintWard { ward_owner, guardian_pnft, ward_attestation } ->
+      MintBasic { owner, seed } -> validate_mint_basic(tx, policy_id, owner, seed)
+      MintWard { ward_owner, guardian_pnft, ward_attestation, seed } ->
         validate_mint_ward(
           tx,
           policy_id,
           ward_owner,
           guardian_pnft,
           ward_attestation,
+          seed,
           config,
         )
       UpgradeStandard { dna_hash, attestations } ->
@@ -242,16 +248,43 @@ fn validate_mint_basic(
   tx: Transaction,
   policy_id: PolicyId,
   owner: VerificationKeyHash,
+  seed: OutputReference,
 ) -> Bool {
+  let pnft_id = pnft_id_from_seed(seed)
   // 1. Owner must sign the transaction
   let owner_signed = list.has(tx.extra_signatories, owner)
-  // 2. Must mint exactly 1 pNFT
-  let mint_correct = verify_single_mint(tx.mint, policy_id)
+  // 2. Seed spent here (one-shot), exactly 1 token named pnft_id minted
+  let mint_correct =
+    seed_spent(tx, seed) && verify_single_mint(tx.mint, policy_id, pnft_id)
   // 3. pNFT must go to owner's address
-  let output_correct = verify_pnft_output_basic(tx.outputs, policy_id, owner)
-  // 4. Datum must be Basic level with correct owner
-  let datum_correct = verify_basic_datum(tx.outputs, policy_id, owner)
+  let output_correct =
+    verify_pnft_output_basic(tx.outputs, policy_id, owner, pnft_id)
+  // 4. Datum must be Basic level with correct owner and pnft_id
+  let datum_correct = verify_basic_datum(tx.outputs, policy_id, owner, pnft_id)
   owner_signed && mint_correct && output_correct && datum_correct
+}
+
+/// Unique pNFT asset name, derived from a one-shot seed UTxO:
+///   "pn" (0x706e) || seed.transaction_id[0..28] || u16be(seed.output_index)
+/// = 32 bytes (the asset-name limit). A UTxO can be spent once, so a name can
+/// be minted once. The first 28 bytes of a blake2b-256 tx id are a 224-bit
+/// hash prefix; two seeds colliding would need a 224-bit collision. No extra
+/// hashing, so any off-chain builder can reproduce it with byte slicing.
+/// Output index must fit in 2 bytes (always true for real Cardano txs).
+pub fn pnft_id_from_seed(seed: OutputReference) -> AssetName {
+  expect seed.output_index >= 0 && seed.output_index < 65536
+  expect bytearray.length(seed.transaction_id) == 32
+  bytearray.concat(
+    "pn",
+    bytearray.concat(
+      bytearray.take(seed.transaction_id, 28),
+      bytearray.from_int_big_endian(seed.output_index, 2),
+    ),
+  )
+}
+
+fn seed_spent(tx: Transaction, seed: OutputReference) -> Bool {
+  list.any(tx.inputs, fn(i) { i.output_reference == seed })
 }
 
 // =============================================================================
@@ -264,8 +297,10 @@ fn validate_mint_ward(
   ward_owner: VerificationKeyHash,
   guardian_pnft: AssetName,
   ward_attestation: WardAttestation,
+  seed: OutputReference,
   config: PnftConfig,
 ) -> Bool {
+  let pnft_id = pnft_id_from_seed(seed)
   // 1. Guardian must sign
   let guardian_signed = verify_guardian_signed(tx, guardian_pnft, policy_id)
   // 2. Guardian must be Standard+ level
@@ -274,8 +309,9 @@ fn validate_mint_ward(
   let witness_valid = verify_birth_witness(tx, ward_attestation, policy_id)
   // 4. Birth attestation must be properly signed
   let attestation_valid = verify_ward_attestation(ward_attestation)
-  // 5. Must mint exactly 1 pNFT
-  let mint_correct = verify_single_mint(tx.mint, policy_id)
+  // 5. Seed spent, exactly 1 token named pnft_id minted
+  let mint_correct =
+    seed_spent(tx, seed) && verify_single_mint(tx.mint, policy_id, pnft_id)
   // 6. Ward pNFT datum must have Ward level with guardian link
   let datum_correct =
     verify_ward_datum(
@@ -284,6 +320,7 @@ fn validate_mint_ward(
       ward_owner,
       guardian_pnft,
       ward_attestation.ward_since,
+      pnft_id,
     )
   guardian_signed && guardian_valid && witness_valid && attestation_valid && mint_correct && datum_correct
 }
@@ -409,17 +446,20 @@ fn verify_ward_datum(
   ward_owner: VerificationKeyHash,
   guardian_pnft: AssetName,
   ward_since: Int,
+  pnft_id: AssetName,
 ) -> Bool {
   list.any(
     outputs,
     fn(output) {
-      when output.datum is {
-        InlineDatum(data) -> {
-          expect datum: PnftDatum = data
-          datum.owner == ward_owner && datum.level == Ward && datum.guardian == Some(
-            guardian_pnft,
-          ) && datum.ward_since == Some(ward_since) && datum.dna_hash == None
-        }
+      quantity_of(output.value, policy_id, pnft_id) == 1 && when output.datum is {
+        InlineDatum(data) ->
+          if data is datum: PnftDatum {
+            datum.pnft_id == pnft_id && datum.owner == ward_owner && datum.level == Ward && datum.guardian == Some(
+              guardian_pnft,
+            ) && datum.ward_since == Some(ward_since) && datum.dna_hash == None
+          } else {
+            False
+          }
         // No DNA until coming of age
         _ -> False
       }
@@ -641,29 +681,25 @@ fn verify_guardian_transfer_datum(
   )
 }
 
-fn verify_single_mint(mint: Value, policy_id: PolicyId) -> Bool {
-  // Should mint exactly 1 token under this policy
-  // Asset name is derived from owner's key hash
-  let policy_tokens = assets_under_policy(mint, policy_id)
-  list.length(policy_tokens) == 1 && list.all(
-    policy_tokens,
-    fn(pair) { pair.2nd == 1 },
-  )
+/// Exactly one token minted under this policy, quantity 1, and its asset
+/// name is the seed-derived pnft_id (no caller-chosen or duplicate names).
+fn verify_single_mint(mint: Value, policy_id: PolicyId, pnft_id: AssetName) -> Bool {
+  assets_under_policy(mint, policy_id) == [(pnft_id, 1)]
 }
 
 fn verify_pnft_output_basic(
   outputs: List<Output>,
   policy_id: PolicyId,
   owner: VerificationKeyHash,
+  pnft_id: AssetName,
 ) -> Bool {
   list.any(
     outputs,
     fn(output) {
-      // Output has the pNFT
-      let has_pnft = has_policy_token(output.value, policy_id)
-      // Output goes to owner's address
-      let to_owner = output.address.payment_credential == VerificationKey(owner)
-      has_pnft && to_owner
+      // Output holds exactly this pNFT, at the owner's address
+      quantity_of(output.value, policy_id, pnft_id) == 1 && output.address.payment_credential == VerificationKey(
+        owner,
+      )
     },
   )
 }
@@ -672,16 +708,19 @@ fn verify_basic_datum(
   outputs: List<Output>,
   policy_id: PolicyId,
   owner: VerificationKeyHash,
+  pnft_id: AssetName,
 ) -> Bool {
   list.any(
     outputs,
     fn(output) {
-      if has_policy_token(output.value, policy_id) {
+      if quantity_of(output.value, policy_id, pnft_id) == 1 {
         when output.datum is {
-          InlineDatum(data) -> {
-            expect datum: PnftDatum = data
-            datum.owner == owner && datum.level == Basic && datum.bioregion == None && datum.dna_hash == None
-          }
+          InlineDatum(data) ->
+            if data is datum: PnftDatum {
+              datum.pnft_id == pnft_id && datum.owner == owner && datum.level == Basic && datum.bioregion == None && datum.dna_hash == None
+            } else {
+              False
+            }
           _ -> False
         }
       } else {
@@ -1219,3 +1258,188 @@ validator pnft_spend(config: PnftConfig) {
 // This creates existential accountability.
 //
 // =============================================================================
+
+// =============================================================================
+// TESTS (synthetic fixtures only; no real keys, pNFTs, or tx hashes)
+// =============================================================================
+
+const p_policy = #"9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a"
+
+const p_owner = #"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+
+const p_other = #"0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
+
+fn p_config() -> PnftConfig {
+  PnftConfig { bioregion_registry: #"", dna_oracle: [], oracle_threshold: 1 }
+}
+
+fn p_seed(idx: Int) -> OutputReference {
+  OutputReference {
+    transaction_id: #"e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+    output_index: idx,
+  }
+}
+
+fn p_seed_input(seed: OutputReference) -> Input {
+  Input {
+    output_reference: seed,
+    output: Output {
+      address: address.from_verification_key(p_owner),
+      value: assets.from_lovelace(5000000),
+      datum: transaction.NoDatum,
+      reference_script: None,
+    },
+  }
+}
+
+fn p_basic_datum(pnft_id: ByteArray) -> PnftDatum {
+  PnftDatum {
+    pnft_id,
+    owner: p_owner,
+    level: Basic,
+    bioregion: None,
+    dna_hash: None,
+    guardian: None,
+    ward_since: None,
+    created_at: 0,
+    upgraded_at: None,
+    consumer_impact: None,
+    nutrition_profile: None,
+  }
+}
+
+fn p_pnft_out(name: ByteArray, d: PnftDatum) -> Output {
+  Output {
+    address: address.from_verification_key(p_owner),
+    value: assets.add(assets.from_lovelace(2000000), p_policy, name, 1),
+    datum: InlineDatum(d),
+    reference_script: None,
+  }
+}
+
+fn p_mint_tx(
+  inputs: List<Input>,
+  outputs: List<Output>,
+  mint: Value,
+  signer: ByteArray,
+) -> Transaction {
+  Transaction {
+    ..transaction.placeholder,
+    inputs,
+    outputs,
+    mint,
+    extra_signatories: [signer],
+  }
+}
+
+fn p_mint_basic(seed: OutputReference, tx: Transaction) -> Bool {
+  pnft_policy.mint(p_config(), MintBasic { owner: p_owner, seed }, p_policy, tx)
+}
+
+fn p_good_tx(seed: OutputReference) -> Transaction {
+  let name = pnft_id_from_seed(seed)
+  p_mint_tx(
+    [p_seed_input(seed)],
+    [p_pnft_out(name, p_basic_datum(name))],
+    assets.from_asset(p_policy, name, 1),
+    p_owner,
+  )
+}
+
+test pnft_id_from_seed_layout() {
+  let id0 = pnft_id_from_seed(p_seed(0))
+  let id1 = pnft_id_from_seed(p_seed(1))
+  let other_tx =
+    pnft_id_from_seed(
+      OutputReference {
+        transaction_id: #"e2e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+        output_index: 0,
+      },
+    )
+  and {
+    bytearray.length(id0) == 32,
+    id0 == #"706ee1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e10000",
+    pnft_id_from_seed(p_seed(258)) == #"706ee1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e10102",
+    id0 != id1,
+    id0 != other_tx,
+  }
+}
+
+test pnft_id_from_seed_rejects_oversized_index() fail {
+  bytearray.length(pnft_id_from_seed(p_seed(65536))) == 32
+}
+
+test mint_basic_seed_derived_name_ok() {
+  p_mint_basic(p_seed(0), p_good_tx(p_seed(0)))
+}
+
+test mint_basic_seed_not_spent_fails() {
+  // Without spending the seed the same name could be minted again.
+  let tx = Transaction { ..p_good_tx(p_seed(0)), inputs: [p_seed_input(p_seed(1))] }
+  !p_mint_basic(p_seed(0), tx)
+}
+
+test mint_basic_caller_chosen_name_fails() {
+  // Old gap: any asset name (e.g. reusing an existing pNFT id) was accepted.
+  let name = "pnft_caller_chosen_duplicate"
+  let tx =
+    p_mint_tx(
+      [p_seed_input(p_seed(0))],
+      [p_pnft_out(name, p_basic_datum(name))],
+      assets.from_asset(p_policy, name, 1),
+      p_owner,
+    )
+  !p_mint_basic(p_seed(0), tx)
+}
+
+test mint_basic_quantity_two_fails() {
+  let name = pnft_id_from_seed(p_seed(0))
+  let tx = Transaction { ..p_good_tx(p_seed(0)), mint: assets.from_asset(p_policy, name, 2) }
+  !p_mint_basic(p_seed(0), tx)
+}
+
+test mint_basic_extra_name_fails() {
+  let name = pnft_id_from_seed(p_seed(0))
+  let tx =
+    Transaction {
+      ..p_good_tx(p_seed(0)),
+      mint: assets.add(assets.from_asset(p_policy, name, 1), p_policy, "extra", 1),
+    }
+  !p_mint_basic(p_seed(0), tx)
+}
+
+test mint_basic_datum_pnft_id_mismatch_fails() {
+  let name = pnft_id_from_seed(p_seed(0))
+  let tx =
+    p_mint_tx(
+      [p_seed_input(p_seed(0))],
+      [p_pnft_out(name, p_basic_datum("pnft_other_id"))],
+      assets.from_asset(p_policy, name, 1),
+      p_owner,
+    )
+  !p_mint_basic(p_seed(0), tx)
+}
+
+test mint_basic_unsigned_fails() {
+  let tx = Transaction { ..p_good_tx(p_seed(0)), extra_signatories: [p_other] }
+  !p_mint_basic(p_seed(0), tx)
+}
+
+test mint_basic_to_other_address_fails() {
+  let name = pnft_id_from_seed(p_seed(0))
+  let out =
+    Output {
+      ..p_pnft_out(name, p_basic_datum(name)),
+      address: address.from_verification_key(p_other),
+    }
+  let tx = Transaction { ..p_good_tx(p_seed(0)), outputs: [out] }
+  !p_mint_basic(p_seed(0), tx)
+}
+
+test mint_basic_dna_hash_fails() {
+  // Basic never carries DNA (no fake DNA path).
+  let name = pnft_id_from_seed(p_seed(0))
+  let d = PnftDatum { ..p_basic_datum(name), dna_hash: Some(#"d0") }
+  let tx = Transaction { ..p_good_tx(p_seed(0)), outputs: [p_pnft_out(name, d)] }
+  !p_mint_basic(p_seed(0), tx)
+}
