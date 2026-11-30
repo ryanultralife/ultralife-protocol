@@ -12,15 +12,16 @@
 
 use aiken/collection/list
 use aiken/crypto.{VerificationKeyHash}
-use aiken/interval.{Finite}
+use aiken/interval
 use cardano/assets.{AssetName, PolicyId, quantity_of}
-use cardano/address.{Address, VerificationKey}
+use cardano/address.{Address, Credential, VerificationKey}
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction,
 }
+use ultralife/authentic.{bounded_window}
 use ultralife/prc37.{calculate_vitality, current_cycle}
 use ultralife/types.{
-  Basic, Collective, Community, Individual, InterpretationDatum, InterpreterType,
+  Basic, Community, Individual, InterpretationDatum,
   PnftDatum,
 }
 
@@ -77,7 +78,7 @@ validator memory(config: MemoryConfig) {
         expect Some(i) = interpreter
         let signed = list.has(tx.extra_signatories, i.owner)
         let fee_ok = verify_fee(tx.outputs, config)
-        let slot = get_slot(tx)
+        expect Some(slot) = get_slot(tx)
         let cycle = current_cycle(slot)
         let datum_ok =
           verify_new_datum(
@@ -96,27 +97,48 @@ validator memory(config: MemoryConfig) {
         let resonator = find_interpreter(tx, config.pnft_policy)
         expect Some(r) = resonator
         let signed = list.has(tx.extra_signatories, r.owner)
+        let named = interpretation_id == d.content_hash
         let not_self = r.pnft != d.interpreter_id
-        let slot = get_slot(tx)
+        expect Some(slot) = get_slot(tx)
         let cycles = current_cycle(slot) - d.cycle
         let vitality = calculate_vitality(d.vitality, cycles)
         let vital = vitality > 0
         let updated = verify_resonance(tx.outputs, d, vitality)
-        signed && not_self && vital && updated
+        named && signed && not_self && vital && updated
       }
+      // Permissionless once 37+ resonances exist, but bound to the spent
+      // datum: the redeemer must name this interpretation, it must still be
+      // Individual, and the ONLY change is interpreter := Community on a
+      // single continuing output back at this script.
       MarkEmergence { interpretation_id } -> {
         expect Some(d) = datum
-        let threshold = d.resonance >= resonance_threshold
-        expect d.interpreter == Individual
-        let upgraded = verify_upgrade(tx.outputs, d, Community)
-        threshold && upgraded
+        let own_cred = own_input_cred(tx, own_ref)
+        and {
+          interpretation_id == d.content_hash,
+          d.interpreter == Individual,
+          d.resonance >= resonance_threshold,
+          single_own_input(tx, own_cred),
+          continuing_datum(tx.outputs, own_cred) == Some(
+            InterpretationDatum { ..d, interpreter: Community },
+          ),
+        }
       }
+      // Reclaim a dormant interpretation (vitality decayed to 0). Bound to the
+      // spent datum and authorized by the ORIGINAL interpreter: an authentic
+      // pNFT reference input whose pnft_id == d.interpreter_id, owner signs.
+      // History stays in the chain; strangers can no longer sweep the UTxO.
+      // Time uses the window LOWER bound (ledger: now >= lo), so a caller
+      // cannot fast-forward decay.
       Archive { interpretation_id } -> {
         expect Some(d) = datum
-        let slot = get_slot(tx)
+        expect Some(slot) = get_slot(tx)
         let cycles = current_cycle(slot) - d.cycle
         let vitality = calculate_vitality(d.vitality, cycles)
-        vitality == 0
+        and {
+          interpretation_id == d.content_hash,
+          vitality == 0,
+          interpreter_signed(tx, config.pnft_policy, d.interpreter_id),
+        }
       }
     }
   }
@@ -160,11 +182,65 @@ fn find_interpreter(
   )
 }
 
-fn get_slot(tx: Transaction) -> Int {
-  when tx.validity_range.lower_bound.bound_type is {
-    Finite(slot) -> slot
-    _ -> 0
+/// Lower bound of a bounded validity window (finite both ends, hi - lo <=
+/// 3600 slots == 1 h in POSIX ms; see ultralife/authentic). An unbounded
+/// range used to default to slot 0; now it fails.
+fn get_slot(tx: Transaction) -> Option<Int> {
+  when bounded_window(tx) is {
+    Some((lo, _hi)) -> Some(lo)
+    None -> None
   }
+}
+
+fn own_input_cred(tx: Transaction, own_ref: OutputReference) -> Credential {
+  expect Some(own_in) = transaction.find_input(tx.inputs, own_ref)
+  own_in.output.address.payment_credential
+}
+
+fn single_own_input(tx: Transaction, own_cred: Credential) -> Bool {
+  list.count(tx.inputs, fn(i) { i.output.address.payment_credential == own_cred }) == 1
+}
+
+/// The single InterpretationDatum output back at this script (None if zero
+/// or several, or if the datum does not decode).
+fn continuing_datum(
+  outputs: List<Output>,
+  own_cred: Credential,
+) -> Option<InterpretationDatum> {
+  when list.filter(outputs, fn(o) { o.address.payment_credential == own_cred }) is {
+    [out] ->
+      when out.datum is {
+        InlineDatum(data) ->
+          if data is d: InterpretationDatum {
+            Some(d)
+          } else {
+            None
+          }
+        _ -> None
+      }
+    _ -> None
+  }
+}
+
+/// An authentic pNFT (policy token, asset name == pnft_id) is referenced and
+/// its current owner signed.
+fn interpreter_signed(tx: Transaction, policy: PolicyId, pnft_id: ByteArray) -> Bool {
+  list.any(
+    tx.reference_inputs,
+    fn(input) {
+      quantity_of(input.output.value, policy, pnft_id) == 1 && when
+        input.output.datum
+      is {
+        InlineDatum(data) ->
+          if data is pd: PnftDatum {
+            pd.pnft_id == pnft_id && list.has(tx.extra_signatories, pd.owner)
+          } else {
+            False
+          }
+        _ -> False
+      }
+    },
+  )
 }
 
 /// Verify interpretation fee paid
@@ -224,25 +300,6 @@ fn verify_resonance(
   )
 }
 
-/// Verify interpreter type upgraded
-fn verify_upgrade(
-  outputs: List<Output>,
-  old: InterpretationDatum,
-  new_type: InterpreterType,
-) -> Bool {
-  list.any(
-    outputs,
-    fn(output) {
-      when output.datum is {
-        InlineDatum(data) -> {
-          expect datum: InterpretationDatum = data
-          datum.substrate_ref == old.substrate_ref && datum.interpreter == new_type
-        }
-        _ -> False
-      }
-    },
-  )
-}
 // =============================================================================
 // DOCUMENTATION
 // =============================================================================
@@ -430,5 +487,184 @@ test record_interpretation_unsigned_fails() fail {
     RecordInterpretation { substrate_ref: #"5b", content_hash: #"c4" },
     m_oref(),
     Transaction { ..m_tx(m_ref(m_pnft_policy)), extra_signatories: [] },
+  )
+}
+
+// ---------- pre-deploy hardening r2: slot window, MarkEmergence, Archive ----------
+
+const m_script =
+  #"6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e"
+
+const m_other = #"0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
+
+fn m_interp(resonance: Int, vitality: Int) -> InterpretationDatum {
+  InterpretationDatum {
+    substrate_ref: #"5b",
+    interpreter: Individual,
+    interpreter_id: m_pnft_id,
+    content_hash: #"c4",
+    created_at: 0,
+    resonance,
+    vitality,
+    cycle: 0,
+  }
+}
+
+fn m_script_out(d: InterpretationDatum) -> Output {
+  Output {
+    address: address.from_script(m_script),
+    value: assets.from_lovelace(2000000),
+    datum: InlineDatum(d),
+    reference_script: None,
+  }
+}
+
+fn m_spend_tx(
+  d: InterpretationDatum,
+  outputs: List<Output>,
+  signers: List<ByteArray>,
+  refs: List<Input>,
+) -> Transaction {
+  Transaction {
+    ..transaction.placeholder,
+    inputs: [Input { output_reference: m_oref(), output: m_script_out(d) }],
+    reference_inputs: refs,
+    outputs,
+    extra_signatories: signers,
+    validity_range: interval.between(0, 1000),
+  }
+}
+
+fn m_spend(d: InterpretationDatum, r: MemoryRedeemer, tx: Transaction) -> Bool {
+  memory.spend(m_config(), Some(d), r, m_oref(), tx)
+}
+
+fn m_window(lo: Int, hi: Int) -> Transaction {
+  Transaction { ..transaction.placeholder, validity_range: interval.between(lo, hi) }
+}
+
+test memory_get_slot_bounded_window() {
+  and {
+    get_slot(m_window(100, 1100)) == Some(100),
+    get_slot(m_window(100, 100 + 3600000)) == Some(100),
+    get_slot(m_window(100, 101 + 3600000)) == None,
+    get_slot(m_window(0, 50000100)) == None,
+    get_slot(
+      Transaction { ..transaction.placeholder, validity_range: interval.after(100) },
+    ) == None,
+    get_slot(transaction.placeholder) == None,
+  }
+}
+
+test record_interpretation_unbounded_validity_fails() fail {
+  // Old behaviour: unbounded lower bound defaulted to slot 0.
+  memory.spend(
+    m_config(),
+    None,
+    RecordInterpretation { substrate_ref: #"5b", content_hash: #"c4" },
+    m_oref(),
+    Transaction {
+      ..m_tx(m_ref(m_pnft_policy)),
+      validity_range: interval.before(1000),
+    },
+  )
+}
+
+test mark_emergence_ok() {
+  let d = m_interp(37, 100)
+  let out = m_script_out(InterpretationDatum { ..d, interpreter: Community })
+  m_spend(d, MarkEmergence { interpretation_id: #"c4" }, m_spend_tx(d, [out], [], []))
+}
+
+test mark_emergence_wrong_id_fails() {
+  let d = m_interp(37, 100)
+  let out = m_script_out(InterpretationDatum { ..d, interpreter: Community })
+  !m_spend(d, MarkEmergence { interpretation_id: #"ff" }, m_spend_tx(d, [out], [], []))
+}
+
+test mark_emergence_below_threshold_fails() {
+  let d = m_interp(36, 100)
+  let out = m_script_out(InterpretationDatum { ..d, interpreter: Community })
+  !m_spend(d, MarkEmergence { interpretation_id: #"c4" }, m_spend_tx(d, [out], [], []))
+}
+
+test mark_emergence_tampered_output_fails() {
+  // Old check only compared substrate_ref + interpreter, so resonance,
+  // vitality, content or interpreter_id could be rewritten.
+  let d = m_interp(37, 100)
+  let out =
+    m_script_out(
+      InterpretationDatum { ..d, interpreter: Community, interpreter_id: "pnft_attacker" },
+    )
+  !m_spend(d, MarkEmergence { interpretation_id: #"c4" }, m_spend_tx(d, [out], [], []))
+}
+
+test mark_emergence_output_off_script_fails() {
+  let d = m_interp(37, 100)
+  let out =
+    Output {
+      ..m_script_out(InterpretationDatum { ..d, interpreter: Community }),
+      address: address.from_verification_key(m_other),
+    }
+  !m_spend(d, MarkEmergence { interpretation_id: #"c4" }, m_spend_tx(d, [out], [], []))
+}
+
+test mark_emergence_already_community_fails() {
+  let d = InterpretationDatum { ..m_interp(40, 100), interpreter: Community }
+  let out = m_script_out(d)
+  !m_spend(d, MarkEmergence { interpretation_id: #"c4" }, m_spend_tx(d, [out], [], []))
+}
+
+test archive_by_interpreter_ok() {
+  let d = m_interp(0, 0)
+  m_spend(
+    d,
+    Archive { interpretation_id: #"c4" },
+    m_spend_tx(d, [], [m_owner], [m_ref(m_pnft_policy)]),
+  )
+}
+
+test archive_by_stranger_fails() {
+  // Old behaviour: anyone could sweep a dormant interpretation.
+  let d = m_interp(0, 0)
+  !m_spend(d, Archive { interpretation_id: #"c4" }, m_spend_tx(d, [], [m_other], []))
+}
+
+test archive_forged_pnft_fails() {
+  let d = m_interp(0, 0)
+  !m_spend(
+    d,
+    Archive { interpretation_id: #"c4" },
+    m_spend_tx(d, [], [m_owner], [m_ref(m_fake_policy)]),
+  )
+}
+
+test archive_still_vital_fails() {
+  let d = m_interp(0, 100)
+  !m_spend(
+    d,
+    Archive { interpretation_id: #"c4" },
+    m_spend_tx(d, [], [m_owner], [m_ref(m_pnft_policy)]),
+  )
+}
+
+test archive_wrong_id_fails() {
+  let d = m_interp(0, 0)
+  !m_spend(
+    d,
+    Archive { interpretation_id: #"ff" },
+    m_spend_tx(d, [], [m_owner], [m_ref(m_pnft_policy)]),
+  )
+}
+
+test archive_unbounded_window_fails() fail {
+  let d = m_interp(0, 0)
+  m_spend(
+    d,
+    Archive { interpretation_id: #"c4" },
+    Transaction {
+      ..m_spend_tx(d, [], [m_owner], [m_ref(m_pnft_policy)]),
+      validity_range: interval.after(0),
+    },
   )
 }

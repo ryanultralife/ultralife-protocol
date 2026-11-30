@@ -188,7 +188,7 @@ const SPEC = {
       }
     ]
   },
-  "validatorsCount": 34,
+  "validatorsCount": 35,
   "validators": [
     {
       "group": "Identity & Scoped Access",
@@ -220,7 +220,8 @@ const SPEC = {
       "files": [
         "records.ak",
         "registry.ak",
-        "memory.ak"
+        "memory.ak",
+        "provenance_anchor.ak"
       ]
     },
     {

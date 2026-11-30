@@ -5,7 +5,7 @@
  * Each action returns UNSIGNED (real CBOR) or BLOCKED (named missing piece).
  *
  * Refuse Basic. No fake tx hashes. No mainnet. No fake DNA.
- * LLM/MCP cannot sign — Ryan signs on preprod.
+ * LLM/MCP cannot sign — the user wallet signs on preprod.
  */
 
 import fs from 'node:fs';
@@ -149,7 +149,7 @@ function blocked(
     llm_cannot_sign: true,
     labor_loop_live: false,
     next:
-      'Labor loop is NOT live until preprod bid-escrow-pay tx hashes exist. Ryan signs. LLM/MCP cannot sign. Will not invent DNA, Standard upgrades, or tx hashes.',
+      'Labor loop is NOT live until preprod bid-escrow-pay tx hashes exist. The user wallet signs. LLM/MCP cannot sign. Will not invent DNA, Standard upgrades, or tx hashes.',
     ...extra,
   };
 }
@@ -172,7 +172,7 @@ function unsignedResult(
     no_mainnet: true,
     submitted_tx_hash: null,
     next_step:
-      'Ryan signs this unsigned preprod tx with his wallet and submits. LLM/MCP cannot sign. No submitted tx hash until Cardano accepts it.',
+      'The user signs this unsigned preprod tx with their own wallet and submits. LLM/MCP cannot sign. No submitted tx hash until Cardano accepts it.',
   };
 }
 
@@ -301,7 +301,7 @@ async function tryFactoryUtxo(
     const utxos = await ctx.lucid.utxosAt(addr);
     if (!utxos.length) {
       missing.push(
-        'work_auction factory UTxO missing — Ryan must bootstrap a 2 ADA UTxO at the work_auction script address'
+        'work_auction factory UTxO missing — a user wallet must bootstrap a 2 ADA UTxO at the work_auction script address'
       );
       return null;
     }
@@ -323,7 +323,7 @@ async function tryPnftUtxo(
     const u = await ctx.findPnftUtxo(pnftId);
     if (!u) {
       missing.push(
-        `pNFT UTxO for ${pnftId} (mint Basic then upgrade via genesis FounderSelfVerify with real DNA — Ryan-signed. Will not invent DNA.)`
+        `pNFT UTxO for ${pnftId} (mint Basic first; a Standard upgrade needs a real oracle-attested DNA proof — spec only, not offered. Will not invent DNA.)`
       );
       return null;
     }
@@ -395,7 +395,7 @@ async function completeUnsigned(
     return { cbor };
   } catch (err) {
     return {
-      error: `unsigned complete() failed: ${err instanceof Error ? err.message : String(err)} (need change address, collateral UTxO, Ryan wallet selected — LLM cannot sign)`,
+      error: `unsigned complete() failed: ${err instanceof Error ? err.message : String(err)} (need change address, collateral UTxO, a user wallet selected — LLM cannot sign)`,
     };
   }
 }

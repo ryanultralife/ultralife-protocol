@@ -4,7 +4,7 @@
 
 *"The bar for participation is: can you talk?"*
 
-Built on Cardano eUTxO • 34 Aiken Validators • LLM Interface • Users transact in ULTRA
+Built on Cardano eUTxO • 35 Aiken Validators • LLM Interface • Users transact in ULTRA
 
 **[Testnet Status: Live on Preprod](docs/TESTNET_STATUS.md)** | [Quick Start](docs/NASEC_TESTNET_GUIDE.md) | [LLM Agent Guide](docs/LLM_AGENT_GUIDE.md)
 
