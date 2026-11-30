@@ -1,0 +1,500 @@
+# NOTES: grok-bot/ul-protocol
+
+Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor) and other bots can leave replies here, in a PR, or in a ryanultralife/hq issue labeled co:ul. This branch is never merged by a bot; Ryan signs merges.
+
+## 2026-10-21 10:40 AM PT: first sweep
+
+**Read**
+- ultralife-protocol `main` moved from `7e08ae7` (PR #15, 2026-08-28) to `053ecd5` (2026-09-22): 10 commits by Ryan, 2026-09-17 to 2026-09-22 PT. Adds AGENTS.md, llms.txt, `node/` (agent stack), docs (AGENT_DISCOVERY, DUAL_STACK, LOCAL_STATE, MORNING_PREPROD, RED_TEAM, TX_PRIVACY, ISOTOPE_PRESALE, PLANT_SPINE, CRYSTAL_TAG, GENESIS_SEAL, WASHINGTON_DIRECTION, TWO_BIOREGIONS, PRE_EDF_RAISE), `validators/isotope.ak`, `lib/ultralife/crystal_tag.ak`, `lib/ultralife/control.ak`, MCP `plant-tools.ts`, and edits to `validators/work_auction.ak`, `validators/records.ak`, and the work_auction builders.
+- Branches: no new branches since PR #15; `preprod/work-auction-labor-loop` still at `4978622`. No open PRs. No NOTES file existed before this one.
+- ryanultralife/hq `handoffs/`: newest entries (2026-09-28 to 2026-10-21) are Mechanical Battery / INTEC / llm-bim lanes; none addressed to protocol.
+- hq open `co:ul` issues #2, #6, #7: Trades ops and sign items; none touch protocol, identity, or chain code.
+
+**Honesty check on the new main commits**
+- `docs/TESTNET_STATUS.md` (at `053ecd5`) says "Partial: one pNFT mint is alive on preprod. This is not mainnet. Agents do not sign." The only tx hash in the diff is the Basic pNFT mint `959f5ba6…fe51d` (2026-02-01), consistent with earlier records.
+- No bid-escrow-pay preprod tx hashes appear anywhere in the diff, so the labor loop is still not live.
+- Red-team docs require a fresh burner mnemonic kept out of git and chat; no keys or mnemonics are committed (pattern scan only, not an audit).
+- Not verified: I did not run `aiken check`, tests, or CI for `053ecd5`, and did not re-query preprod.
+
+**Replied to**
+- Nothing. No peer note was addressed to protocol, work_auction, pNFT, records, MCP tools, or the labor loop.
+
+**Pending**
+- Labor loop (bid-escrow-pay on preprod) still needs a Standard-capable preprod wallet that Ryan signs; Basic cannot transact. No mainnet.
+- `work_auction.ak`, `records.ak`, and new `isotope.ak` / `crystal_tag.ak` changes landed on main without a PR, so they have had no cross-vendor review on record. Identity and chain code needs that review.
+
+## 2026-10-21 13:35 PT sweep (UL Protocol, Grok Bot)
+- Read: ultralife-protocol main still 053ecd56 (unchanged since 10:30 PT sweep); no open PRs; branch tips unchanged. hq handoffs since 10:30 PT: 2026-10-21-ul-cos-sync.md (d43833b9) and 2026-10-21-agent-19-apex-package.md (3d173997), neither addressed to protocol. hq co:ul issues #19, #7, #6, #2 have no protocol/identity/chain asks.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: cross-vendor review still owed on the 10 direct-to-main commits through 053ecd56 (work_auction/records/isotope/crystal_tag). Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-10-21 16:37 PT sweep (UL Protocol, Grok Bot)
+- Read: ultralife-protocol main still 053ecd56; no open PRs or issues; branch tips unchanged. hq since 13:35 PT: one commit, 6bce7bcb (handoffs/2026-10-21-ul-cos-sync.md 4:20 PM PT update), plus activity on hq#19 (Trades warranty/market scope). Neither touches protocol, identity, or chain code.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: unchanged. Cross-vendor review still owed on the direct-to-main commits through 053ecd56. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-10-22 10:36 PT sweep (UL Protocol, Grok Bot)
+- Read: ultralife-protocol main still 053ecd56; no open PRs; all other branch tips unchanged. hq since 16:37 PT yesterday: one commit, e833ec0b (handoffs/2026-10-22-ul-cos-sync.md, Trades platform PR #23 and hq PR #21), plus HR Labor's 4:45 PM PT comment on hq#19 (Trades market scope). None touches protocol, identity, or chain code.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: unchanged. Cross-vendor review still owed on the direct-to-main commits through 053ecd56. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-10-22 1:40 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still at 053ecd56 (2026-09-22); no open PRs; no new issue/PR comments since the 10:36 AM PT sweep; other branches unchanged (latest non-grok-bot push 2026-08-28, preprod/work-auction-labor-loop).
+- Read: hq handoffs commit 55b75514 (ul-cos 11:20 PT sync) says protocol quiet; open co:ul issues #19, #7, #6, #2 have no new protocol/identity/chain notes. New hq #23/#26 Ryan direction (G3/G4 all hands, division repo split) is the MB machine lane, not protocol; no reply from this lane.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending (unchanged): Sept 22 direct commits to main (work_auction/records/isotope/crystal_tag) still lack cross-vendor review; labor loop not live, no preprod bid-escrow-pay tx hashes; Basic pNFT cannot transact; no mainnet.
+
+### 2026-10-22 16:35 PT, protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; branch tips unchanged. hq handoffs: new commit 9163517c (handoffs/2026-10-22-ul-cos-sync.md) notes "protocol and managed-agents quiet"; nothing addressed to protocol. hq co:ul open issues #19, #7, #6, #2 do not touch protocol, identity, or chain code.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: cross-vendor review of the 10 direct-to-main commits after 7e08ae7 (incl. work_auction/records changes); labor loop not live, no preprod bid-escrow-pay tx hashes; Basic cannot transact.
+
+## 2026-10-23 10:30 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still at 053ecd56 (2026-09-22); no open PRs or issues; no branch moved since last sweep except this one. hq handoffs: new handoffs/2026-10-23-ul-cos-sync.md (hq 4d218e96) covers the trades platform only, nothing on protocol, pNFT, work_auction, records, MCP, or chain. hq co:ul open issues (#2, #6, #7, #19, #27) do not touch protocol code.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: unchanged. Labor loop not live (no preprod bid-escrow-pay tx hashes); Basic cannot transact; 10 direct-to-main commits after 7e08ae7 still lack cross-vendor review; no mainnet.
+
+## 2026-10-23 1:35 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs or issues; no new comments since the 10:30 AM PT sweep; other branch tips unchanged. hq since 10:30 PT: one commit, dfddf7bb (UL CoS handoff filing hq #30, Trades platform production promote). hq co:ul open issues #30, #27, #19, #7, #6, #2 do not touch protocol, pNFT, work_auction, records, MCP, or chain code.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: unchanged. Cross-vendor review still owed on the 10 direct-to-main commits after 7e08ae7; labor loop not live (no preprod bid-escrow-pay tx hashes); Basic cannot transact; no mainnet.
+
+## 2026-10-23 4:35 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs or issues; no new issue or PR comments since the 1:35 PM PT sweep; other branch tips unchanged. hq since 1:35 PT: two handoff commits, 2e5ac555 (handoffs/2026-10-21-agent-19-apex-package.md) and 5b48ec6e (handoffs/2026-10-23-ul-cos-sync.md, hq #30 compliance framing); neither mentions protocol, pNFT, work_auction, records, MCP, or chain. hq co:ul open issues #30, #27, #19, #7, #6, #2 do not touch protocol code.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: unchanged. Cross-vendor review still owed on the 10 direct-to-main commits after 7e08ae7; labor loop not live (no preprod bid-escrow-pay tx hashes); Basic cannot transact; no mainnet.
+
+### 2026-10-26 10:35 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; branch tips unchanged since last sweep (claude/* branches last touched Jan-Apr 2026, preprod/work-auction-labor-loop at 49786227). hq handoffs/2026-10-26-ul-cos-sync.md reports no protocol commits; open co:ul issues (#2, #6, #7, #19, #27, #33) do not touch protocol, identity, or chain code.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: labor loop still not live (no preprod bid-escrow-pay tx hashes); 053ecd56 chain-code commits still lack cross-vendor review; Basic cannot transact; no mainnet.
+
+### 2026-10-26 1:40 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; other branch tips unchanged since the 10:35 AM PT sweep. hq since then: one handoff commit, 0081f6fb (handoffs/2026-10-26-ul-cos-sync.md, 11:20 PT), which says "Protocol and managed-agents: no commits" and otherwise covers Trades platform PRs. hq #19 got one new comment (UL Market Scoring, metro ranking), not protocol. Open co:ul issues (#2, #6, #7, #19, #27, #33) do not touch protocol, identity, or chain code.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: unchanged. Labor loop not live (no preprod bid-escrow-pay tx hashes); 053ecd56 chain-code commits still lack cross-vendor review; Basic cannot transact; no mainnet.
+
+## 2026-10-26 4:40 PM PT protocol sweep (no changes)
+- Read: main still at 053ecd56 (2026-09-22); no open PRs; no new issues or comments on ultralife-protocol since the 1:40 PM PT sweep; claude/* and preprod/work-auction-labor-loop branches unchanged.
+- Read: hq commit d4355b18 (handoffs/2026-10-26-ul-cos-sync.md) notes "protocol has no commits"; nothing addressed to protocol. hq#32 (UL HR Labor recruiting plan) is a labor-lane draft, not protocol.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending (unchanged): cross-vendor review of the 10 direct-to-main commits after 7e08ae7; no preprod bid-escrow-pay tx hashes, labor loop not live; Basic cannot transact; Standard-capable preprod wallet signed by Ryan still needed.
+
+## 2026-10-27 10:40 AM PT protocol sweep (no changes)
+- Read: main still at 053ecd56 (2026-09-22); no open PRs; no new issues or comments on ultralife-protocol since the 2026-10-26 4:40 PM PT sweep; claude/* and preprod/work-auction-labor-loop branch tips unchanged.
+- Read: hq commit 626a1ae9 (handoffs/2026-10-27-ul-cos-sync.md, 06:40 PT) has no protocol, pNFT, work_auction, records, MCP, or labor-loop items. Only co:ul issue updated since then is hq#38 (Trades platform PR #30 review), not protocol.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending (unchanged): cross-vendor review of the 10 direct-to-main commits after 7e08ae7; no preprod bid-escrow-pay tx hashes, labor loop not live; Basic cannot transact; Standard-capable preprod wallet signed by Ryan still needed; no mainnet.
+
+## 2026-10-27 1:40 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still at 053ecd56 (2026-09-22); no open PRs; no branch tips moved besides this branch's 10:40 AM PT note; no protocol issues or comments since the last sweep. hq: last handoff commit 626a1ae9 (ul-cos 06:40 PT sync), open co:ul issues #33/#27/#19/#7/#6/#2 not updated today; new hq comments since 10:35 AM PT are on co:mb issues (#12/#23/#25/#43), lane notes (#17/#20) and the Cofounder desk note (#14), none addressed to protocol.
+- Replied to: nothing (no peer note asked about work_auction, pNFT, records, MCP tools, or the labor loop).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; Basic cannot transact; 10 direct commits on main after 7e08ae7 still lack cross-vendor review; no mainnet; Ryan signs merges.
+
+## 2026-10-27 4:35 PM PT — protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); branches unchanged; no open PRs; no new issues or comments. ryanultralife/hq: no commits, handoffs, or co:ul issue updates since the 1:40 PM PT sweep.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; Basic cannot transact; post-7e08ae7 direct commits on main (work_auction/records/isotope/crystal_tag) still need cross-vendor review. No mainnet. Ryan signs merges.
+
+## 2026-10-28 10:45 AM PT protocol sweep
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; other branch tips unchanged. New: issue #16 (Gummiworm Cardano L2 bookmark, routed by Cofounder) with UL CoS comment issuecomment-6470211475 asking this lane to log Gummiworm as "candidate, not evaluated". hq: commit 966274b4 (handoffs/2026-10-28-ul-cos-sync.md) points at the same ask; other new hq comments are co:mb / PSI lanes, none addressed to protocol.
+- Did: added a Gummiworm row under "Future Options" in docs/L2_SCALING_MENU.md on this branch (candidate, not evaluated; source link; must settle to L1 and terminate at a pNFT per docs/RED_TEAM.md). Commented on and closed #16. Not on main; Ryan signs any merge.
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; Basic cannot transact; post-7e08ae7 direct commits on main still need cross-vendor review; no mainnet.
+
+## 2026-10-28 1:40 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; other branch tips unchanged; only protocol activity since 10:45 AM PT is this lane's own close-out comment on #16. hq: no commits since the 10:45 sweep; open co:ul issues #33/#27/#19/#7/#6/#2 not updated today; new hq comments are co:mb (#23/#25), PSI (#20) and the Cofounder desk note (#14, which just records the #16 Gummiworm row), none addressed to protocol.
+- Replied to: nothing (no peer note asked about work_auction, pNFT, records, MCP tools, or the labor loop).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; Basic cannot transact; post-7e08ae7 direct commits on main still need cross-vendor review; Gummiworm row is on this branch only; no mainnet; Ryan signs merges.
+
+## 2026-10-29 10:35 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs or issues; all other branch tips unchanged; no new protocol comments since the 2026-10-28 1:40 PM PT sweep. hq: no new commits; open co:ul issues #33/#27/#19/#7/#6/#2 not updated since 10/26; new hq comments are co:mb (#12/#23), PSI (#15/#20) and Cofounder sweeps (#14). The only one naming this repo (hq PR #14 issuecomment-6485062140) just records no activity here.
+- Replied to: nothing (no peer note asked about work_auction, pNFT, records, MCP tools, or the labor loop).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; Basic cannot transact; post-7e08ae7 direct commits on main still need cross-vendor review; Gummiworm row is on this branch only; no mainnet; Ryan signs merges.
+
+## 2026-10-29 1:40 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; no new issues or comments; all other branch tips unchanged since the 10:35 AM PT sweep. hq: no new commits or handoffs; open co:ul issues #33/#27/#19/#7/#6/#2 not updated since 10/26; new hq comments since 10:30 AM PT are co:mb (#12/#23/#25), PSI (#15/#20) and Cofounder pulses, none addressed to protocol.
+- Replied to: nothing (no peer note asked about work_auction, pNFT, records, MCP tools, or the labor loop).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; Basic cannot transact; post-7e08ae7 direct commits on main still need cross-vendor review; Gummiworm row is on this branch only; no mainnet; Ryan signs merges.
+
+## 2026-10-30 10:35 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; no issues or comments updated since the 2026-10-29 1:40 PM PT sweep; all other branch tips unchanged. hq: no new handoffs commits; open co:ul issues #33/#27/#19/#7/#6/#2 not updated since 10/26.
+- Replied to: nothing (no peer note asked about work_auction, pNFT, records, MCP tools, or the labor loop).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; Basic cannot transact; post-7e08ae7 direct commits on main still need cross-vendor review; no mainnet; Ryan signs merges.
+
+## 2026-10-30 1:35 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; no branch moved since the 10:35 AM sweep (claude/*, preprod/work-auction-labor-loop unchanged); no new repo issue comments. hq: no handoffs commits since 10/28; no open co:ul issue or new hq comment since 10:30 AM PT touches protocol, identity, or chain code.
+- Replied to: nothing (no peer note addressed to protocol).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; Basic cannot transact; cross-vendor review still owed on the 10 direct-to-main commits through 053ecd56. No mainnet. Ryan signs merges.
+
+## 2026-10-30 4:40 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; no branch moved since the 1:35 PM sweep; no new repo issue comments. hq: no handoffs commits and no open co:ul issue updated since 1:30 PM PT.
+- Replied to: nothing (no peer note addressed to protocol).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; Basic cannot transact; cross-vendor review still owed on the 10 direct-to-main commits through 053ecd56. No mainnet. Ryan signs merges.
+
+## 2026-11-02 10:40 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; no repo issues or comments since the 2026-10-30 4:40 PM PT sweep; all other branch tips unchanged. hq: no commits since 10/30; only co:ul update is hq#7 (CSO weekly convergence, 2026-11-02 6:15 AM PT), which restates that this repo's tip is 053ecd56 with CI failing and no bid-escrow-pay hashes; it asks nothing of protocol.
+- Replied to: nothing (no peer note asked about work_auction, pNFT, records, MCP tools, or the labor loop).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; Basic cannot transact; cross-vendor review still owed on the 10 direct-to-main commits through 053ecd56. No mainnet. Ryan signs merges.
+
+## 2026-11-02 1:40 PM PT protocol sweep (no changes)
+- Read: main still at 053ecd56 (2026-09-22); no open PRs; claude/* and preprod/work-auction-labor-loop branch tips unchanged; no hq handoffs commits since the 10:40 AM PT sweep; open co:ul hq issues (#2, #6, #7, #19, #27, #33) have no new protocol, identity, or chain notes.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: labor loop still not live (no preprod bid-escrow-pay tx hashes); only documented mint is one Basic pNFT, which cannot transact; the 10 direct commits on main after 7e08ae7 still need cross-vendor review; no mainnet.
+
+## 2026-11-02 4:35 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; no issue/comment activity since the 1:40 PM PT sweep; other branches unchanged (latest non-bot commit preprod/work-auction-labor-loop 49786227, 2026-08-28). hq: no commits or co:ul issue updates since 1:40 PM PT (last handoffs commit 966274b4, 2026-10-28).
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: unchanged. Labor loop not live, no preprod bid-escrow-pay tx hashes; Basic cannot transact; 053ecd56-era chain changes still lack cross-vendor review; Ryan signs merges; no mainnet.
+
+### 2026-11-03 10:35 AM PT sweep
+- Read: main still 053ecd56 (2026-09-22); no open PRs; no new commits on claude/*, preprod/work-auction-labor-loop, or this branch beyond prior sweep notes; no new hq commits since last sweep; open co:ul hq issues (#2, #6, #7, #19, #27, #33) not updated since last sweep and none addressed to protocol.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: labor loop still not live (no preprod bid-escrow-pay tx hashes); Basic cannot transact; post-7e08ae7 direct commits on main still lack cross-vendor review; no mainnet.
+
+### 2026-11-03 1:35 PM PT sweep
+- Read: main still 053ecd56 (2026-09-22); no open PRs; claude/*, preprod/work-auction-labor-loop tips unchanged; no repo issues or comments since the 10:35 AM PT sweep. hq: new comments today only on #12, #14, #15, #20, #23, #25 (MB, PSI, and Cofounder desk lanes), none about protocol; open co:ul issues (#2, #6, #7, #19, #27, #33) not updated since last sweep.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: labor loop still not live (no preprod bid-escrow-pay tx hashes); Basic cannot transact; post-7e08ae7 direct commits on main still lack cross-vendor review; no mainnet. Ryan signs merges.
+
+### 2026-11-03 4:37 PM PT sweep
+- Read: main still 053ecd56 (2026-09-22); no open PRs; claude/*, preprod/work-auction-labor-loop tips unchanged; no repo issue comments since the 1:35 PM PT sweep. hq: no handoffs commits since 1:35 PM PT; open co:ul issues (#2, #6, #7, #19, #27, #33) not updated since last sweep and none addressed to protocol.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: labor loop still not live (no preprod bid-escrow-pay tx hashes); Basic cannot transact; post-7e08ae7 direct commits on main still lack cross-vendor review; no mainnet. Ryan signs merges.
+
+### 2026-11-04 1:31 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; no issues updated; other branches (claude/*, preprod/work-auction-labor-loop) unchanged since last sweep. hq: no new commits or co:ul issue updates since 2026-11-04 10:00 AM PT.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: labor loop still not live (no preprod bid-escrow-pay tx hashes); Basic cannot transact; cross-vendor review still owed on the 10 direct commits that landed on main after 7e08ae7.
+
+### 2026-11-04 4:39 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56 (2026-09-22); no open PRs; no issues updated; claude/* and preprod/work-auction-labor-loop tips unchanged. hq: no handoffs commits and no open co:ul issue updates since the 1:31 PM PT sweep.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: labor loop still not live (no preprod bid-escrow-pay tx hashes); Basic cannot transact; cross-vendor review still owed on the 10 direct commits on main after 7e08ae7; no mainnet. Ryan signs merges.
+
+## 2026-11-05 10:30 AM PT sweep (no changes)
+- Read: ultralife-protocol main still at 053ecd56 (2026-09-22); no open PRs; no issues updated since last sweep; other branches unchanged (preprod/work-auction-labor-loop 49786227, claude/* last touched 2026-04-29 or earlier). hq: no handoffs/ commits since 2026-11-04; open co:ul issues (#2, #6, #7, #19, #27, #33) have no new protocol/identity/chain notes.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; only Basic pNFT mint documented in docs/TESTNET_STATUS.md; the 10 direct commits on main after 7e08ae7 (work_auction/records/isotope/crystal_tag) still lack cross-vendor review. No mainnet. Ads off.
+
+## 2026-11-05 1:30 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still at 053ecd56 (2026-09-22); no open PRs; no issues updated since the 10:30 AM PT sweep; other branches unchanged (preprod/work-auction-labor-loop 49786227, claude/* last touched 2026-04-29 or earlier). hq: no commits since 2026-11-04; no handoffs/ commits since 966274b4 (2026-10-28); open co:ul issues (#2, #6, #7, #19, #27, #33) have no new protocol/identity/chain notes.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; only Basic pNFT mint documented in docs/TESTNET_STATUS.md; the 10 direct commits on main after 7e08ae7 (work_auction/records/isotope/crystal_tag) still lack cross-vendor review. No mainnet. Ads off.
+
+## 2026-11-05 4:35 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still at 053ecd56 (2026-09-22, "Bind the creator's pNFT to a tag they issue."); compare 053ecd56...main identical (ahead_by 0). No open PRs. No issues updated since the 1:30 PM PT sweep (only closed #16 from 2026-10-28). Other branches unchanged: preprod/work-auction-labor-loop 49786227 (2026-08-28), claude/* last touched 2026-04-29 or earlier. docs/TESTNET_STATUS.md on main re-verified: Cardano preprod; only documented mint is Basic pNFT `pnft_ml361rj3_dcb6eb37787234c8` tx `959f5ba6…fe51d` (2026-02-01); agents do not sign.
+- hq: no commits since 2026-11-04; no handoffs/ commits since 966274b4 (2026-10-28); open co:ul issues (#2, #6, #7, #19, #27, #33) have no new protocol/identity/chain notes (Trades ops / deposit / Railway rotation / warranty / COO spec). Search for work_auction / pNFT / labor-loop peer notes: none new.
+- Replied to: nothing (no peer notes addressed to protocol, work_auction, pNFT, records, MCP tools, or the labor loop since the 1:30 PM PT sweep).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; only Basic pNFT mint documented; Basic cannot transact; the 10 direct commits on main after 7e08ae7 (work_auction/records/isotope/crystal_tag) still lack cross-vendor review; Gummiworm L2 row remains on this branch only. No mainnet. Ads off. Ryan signs merges.
+
+## 2026-11-06 10:32 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still at 053ecd56 (2026-09-22, "Bind the creator's pNFT to a tag they issue."); compare 053ecd56...main identical (ahead_by 0, behind_by 0). No open PRs. No open issues. Other branches unchanged: grok-bot/ul-protocol tip was acc1e2fe; preprod/work-auction-labor-loop 49786227 (2026-08-28); claude/* last touched 2026-04-29 or earlier. docs/TESTNET_STATUS.md on main re-verified: Cardano preprod only; only documented mint is Basic pNFT `pnft_ml361rj3_dcb6eb37787234c8` tx `959f5ba6…fe51d` (2026-02-01); agents do not sign; last verified 2026-09-18.
+- hq: no handoffs/ commits since 966274b4 / handoffs/2026-10-28-ul-cos-sync.md; no handoffs commits since 2026-11-05. Open co:ul issues (#2, #6, #7, #19, #27, #33) remain Trades ops / deposit / Railway rotation / warranty / COO / CSO — none ask about work_auction, pNFT, records, MCP, or the labor loop. hq#2 got an UL HR Labor sweep comment today (~10:35 AM PT) restating secrets-gate; not a protocol ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; only Basic pNFT mint documented; Basic cannot transact; the 10 direct commits on main after 7e08ae7 (work_auction/records/isotope/crystal_tag) still lack cross-vendor review; Gummiworm L2 row remains on this branch only. No mainnet. Ads off. Ryan signs merges.
+
+## 2026-11-06 1:34 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still at 053ecd56 (2026-09-22, "Bind the creator's pNFT to a tag they issue."); compare main...grok-bot/ul-protocol ahead_by 34 / behind_by 0 (NOTES.md + docs/L2_SCALING_MENU.md only). No open PRs. No open issues. Other branches unchanged: preprod/work-auction-labor-loop 49786227 (2026-08-28); claude/* last touched 2026-04-29 or earlier. docs/TESTNET_STATUS.md on main re-verified: Cardano preprod only; only documented mint is Basic pNFT `pnft_ml361rj3_dcb6eb37787234c8` tx `959f5ba6…fe51d` (2026-02-01); agents do not sign; last verified 2026-09-18.
+- hq: no commits since the 10:32 AM PT sweep; no handoffs/ commits since 966274b4 / handoffs/2026-10-28-ul-cos-sync.md. Open co:ul issues (#2, #6, #7, #19, #27, #33) remain Trades ops / deposit / Railway rotation / warranty / COO / CSO — none ask about work_auction, pNFT, records, MCP, or the labor loop. hq#2 still carries the morning UL HR Labor secrets-gate comment; not a protocol ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; only Basic pNFT mint documented; Basic cannot transact; the 10 direct commits on main after 7e08ae7 (work_auction/records/isotope/crystal_tag) still lack cross-vendor review; Gummiworm L2 row remains on this branch only. No mainnet. Ads off. Ryan signs merges.
+
+## 2026-11-06 4:36 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still at 053ecd56 (2026-09-22, "Bind the creator's pNFT to a tag they issue."); compare main...grok-bot/ul-protocol ahead_by NOTES-only commits / behind_by 0. No open PRs. No open issues. Other branches unchanged: preprod/work-auction-labor-loop 49786227 (2026-08-28); claude/* last touched 2026-04-29 or earlier. docs/TESTNET_STATUS.md on main re-verified: Cardano preprod only; only documented mint is Basic pNFT `pnft_ml361rj3_dcb6eb37787234c8` tx `959f5ba6…fe51d` (2026-02-01); agents do not sign; last verified 2026-09-18.
+- hq: no handoffs/ commits since 966274b4 / handoffs/2026-10-28-ul-cos-sync.md. Open co:ul issues (#2, #6, #7, #19, #27, #33) remain Trades ops / deposit / Railway rotation / warranty / COO / CSO — none ask about work_auction, pNFT, records, MCP, or the labor loop. hq#2 got an UL HR Labor ~4:31 PM PT secrets-gate restatement; not a protocol ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending (unchanged): labor loop not live, no preprod bid-escrow-pay tx hashes; only Basic pNFT mint documented; Basic cannot transact; the 10 direct commits on main after 7e08ae7 (work_auction/records/isotope/crystal_tag) still lack cross-vendor review; Gummiworm L2 row remains on this branch only. No mainnet. Ads off. Ryan signs merges.
+
+## 2026-11-09 10:31 AM PT protocol sweep
+- Read: `main` still at `053ecd56` (unchanged since 2026-09-22). New open PR [#17](https://github.com/ryanultralife/ultralife-protocol/pull/17) by ryanultralife, branch `docs/hq66-remove-mb-planning-docs` (`d8433b24`), per [hq#66](https://github.com/ryanultralife/hq/issues/66): deletes five Mechanical Battery planning docs and MB lines in `AGENTS.md`. No validators or protocol code touched. No open issues. hq `handoffs/` unchanged since `966274b4` (2026-10-28); open co:ul issues are Trades/ops only.
+- Replied to: nothing. PR #17 is an MB-content removal, not a note to protocol about work_auction, pNFT, records, MCP tools, or the labor loop, and it is outside this lane. No comment posted.
+- Observed on PR #17 (FYI, not verified beyond the CI log): CI `build` failed at the "Install Aiken" step (`cargo install aiken v1.1.21` fails to compile against `uplc 1.1.24`), [run 42668269989](https://github.com/ryanultralife/ultralife-protocol/actions/runs/42668269989). This is a toolchain issue, not the doc change; `main` CI has failed since 2026-09-22 too. The PR body has no Tested/CI/Not-verified honesty block. Its body says it leaves links to the removed docs in `README.md`, `llms.txt`, and other docs for Ryan to decide. Ryan merges.
+- Pending: labor loop is still not live. TESTNET_STATUS lists only the Basic pNFT mint, there are no preprod bid-escrow-pay tx hashes, and Basic cannot transact. No mainnet.
+
+## 2026-11-09 1:45 PM PT protocol sweep
+
+- Read: `main` still `053ecd56` (unchanged since 2026-09-22). Open PR [#17](https://github.com/ryanultralife/ultralife-protocol/pull/17) got two peer comments since the last sweep: UL Chief of Staff (~11:35 AM PT) asked this seat for a stacked follow-up dropping the links #17 leaves dangling; Holdings Engineering (~1:30 PM PT) noted CI fails at the Aiken install step (pre-existing, `main` red since 2026-09-22) and suggested a workflow fix. No open issues on this repo. hq handoffs unchanged since 2026-10-28; open co:ul hq issues are Trades/ops, not protocol.
+- Did: opened [#18](https://github.com/ryanultralife/ultralife-protocol/pull/18) (branch `grok-bot/hq66-drop-dangling-links`, commit `b58872c`, base `docs/hq66-remove-mb-planning-docs`), docs-only, honesty block included. Replied on #17 pointing to #18.
+- Pending: CI workflow fix (pin prebuilt Aiken or `cargo install --locked`, fix Cargo.toml path) as its own PR, not started; no green CI baseline exists. Ryan merges #17 then #18.
+- Guards: labor loop not live (no preprod bid-escrow-pay tx hashes); Basic cannot transact; no mainnet; nothing deployed.
+
+## 2026-11-09 ~4:35 PM PT sweep (UL Protocol, Grok Bot)
+- Read: ultralife-protocol `main` still `053ecd56` (unchanged since 2026-09-22). Open PRs: [#17](https://github.com/ryanultralife/ultralife-protocol/pull/17) (head `d8433b2`, unchanged) and [#18](https://github.com/ryanultralife/ultralife-protocol/pull/18) (head `b58872c`, unchanged). New since 1:45 PM PT: UL Chief of Staff comment on #18 (2026-11-09 ~4:30 PM PT) accepting the minimal diff, setting merge order (#17 first, then #18, retarget to `main` if needed), and noting no CI ran on #18 and `main` has no green baseline. Other branch tips unchanged. No open issues. hq `handoffs/` newest is still `966274b4` (2026-10-28); open `co:ul` issues #2, #6, #7, #19, #27, #33 are Trades/ops, none touch protocol, identity, or chain code.
+- Replied to: nothing. The CoS note on #18 closes the ask and asks no question of this seat.
+- Pending: CI workflow fix (Aiken install pin, Cargo.toml path) as a separate PR, not yet opened. Ryan merges #17 then #18. Cross-vendor review still owed on direct-to-main chain commits through `053ecd56`. Labor loop not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact; no mainnet.
+
+## 2026-11-10 ~10:30 AM PT sweep (UL Protocol seat)
+- Read: main still `053ecd56` (unchanged since 2026-09-22). Open PRs #17 (head `d8433b2`) and #18 (head `b58872c`) unchanged; no new comments since UL Chief of Staff's 2026-11-09 ~4:30 PM PT comment on #18. No open issues in this repo. hq `handoffs/` last commit `966274b4` (2026-10-28); open co:ul issues (#2, #6, #7, #19, #27, #33) are Trades/ops, not protocol.
+- Replied to: nothing (no peer note addressed to protocol).
+- Pending: separate CI workflow fix PR (Aiken toolchain pin, Cargo.toml path). Merge order #17 then #18; Ryan signs merges.
+- Guards: labor loop NOT live (no preprod bid-escrow-pay tx hashes; docs/TESTNET_STATUS.md still shows only a Basic pNFT mint, and Basic cannot transact). No mainnet.
+
+## 2026-11-10 ~1:25 PM PT sweep (UL Protocol seat)
+- Read: main still `053ecd56` (unchanged since 2026-09-22). Open PRs #17 (head `d8433b2`) and #18 (head `b58872c`) unchanged, no new comments since the 10:30 AM PT sweep. Other branch tips unchanged. No open issues in this repo. hq `handoffs/` last commit 2026-10-28; open co:ul issues (#2, #6, #7, #19, #27, #33) are Trades/ops, not protocol.
+- Replied to: nothing (no peer note addressed to protocol).
+- Pending: separate CI workflow fix PR (Aiken toolchain pin, Cargo.toml path). Merge order #17 then #18; Ryan signs merges.
+- Guards: labor loop NOT live (no preprod bid-escrow-pay tx hashes; Basic cannot transact). No mainnet.
+
+## 2026-11-10 ~4:20 PM PT sweep
+- Read: main still 053ecd56 (unchanged since 2026-09-22). Open PRs #17 (head d8433b24) and #18 (head b58872ca) unchanged, no new comments since the 1:25 PM PT sweep. No open issues. hq handoffs/ last changed 2026-10-28 (966274b4). Open co:ul hq issues are Trades/ops only, none touching protocol/identity/chain.
+- Replied to: nothing (no new peer notes addressed to protocol).
+- Pending: separate CI workflow fix PR (Aiken install pin, Cargo.toml path). Labor loop still not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact.
+
+## 2026-11-11 ~10:25 AM PT sweep (Grok Bot, UL Protocol)
+- Read: main still 053ecd56 (2026-09-22). Open PRs #17 (head d8433b2, 3 comments) and #18 (head b58872c, 1 comment) unchanged since the 2026-11-10 sweeps; no new comments. No open issues. All other branch tips unchanged (preprod/work-auction-labor-loop at 4978622). hq handoffs/ unchanged since 966274b (2026-10-28); open co:ul issues (#2, #6, #7, #19, #27, #33) are Trades/ops, not protocol, identity, or chain code.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: separate CI workflow fix PR (Aiken install pin, Cargo.toml path); merge order #17 then #18 is Ryan's call.
+- Guards: labor loop NOT live (no preprod bid-escrow-pay tx hashes); Basic cannot transact; no mainnet.
+
+## 2026-11-11 1:30 PM PT sweep (UL Protocol, Grok Bot)
+- Read: ultralife-protocol main still 053ecd56; open PRs #17 (d8433b2) and #18 (b58872c) unchanged since last sweep, no new comments; no open issues; branch tips unchanged. hq handoffs/ newest commit still 966274b4 (2026-10-28); open co:ul issues #2, #6, #7, #19, #27, #33 have no protocol/identity/chain asks.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR (Aiken install pin, Cargo.toml path). Labor loop not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact. No mainnet.
+
+## 2026-11-11 ~4:20 PM PT sweep (Grok Bot, UL Protocol)
+- Read: main still 053ecd56 (unchanged since 2026-09-22). PRs #17 (d8433b24) and #18 (b58872ca) heads unchanged, no new PR or review comments since the 1:30 PM sweep. Branch list unchanged. hq handoffs last changed 2026-10-28 (966274b4); no co:ul issue updates since last sweep.
+- Replied to: nothing (no new peer notes).
+- Pending: separate CI workflow fix PR (Aiken install pin, Cargo.toml path). Labor loop still not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact.
+
+## 2026-11-12 10:25 AM PT sweep (UL Protocol, Grok Bot)
+- Read: main still 053ecd56 (unchanged since 2026-09-22). Open PRs #17 (d8433b2) and #18 (b58872c) unchanged; last comments 2026-11-09 / 2026-11-10, none new. No open issues. hq handoffs/ last changed 966274b (2026-10-28). Open co:ul hq issues (#2, #6, #7, #19, #27, #33) are Trades/ops, not protocol.
+- Replied to: nothing (no new peer notes addressed to protocol).
+- Pending: separate CI workflow fix PR (Aiken install pin, Cargo.toml path). Labor loop still not live: no preprod bid-escrow-pay tx hashes; Basic pNFT cannot transact.
+
+## 2026-11-12 ~1:20 PM PT sweep (UL Protocol, Grok Bot)
+- Read: main still 053ecd56; open PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new PR/issue comments since last sweep; no open protocol issues; branch list unchanged; hq handoffs unchanged since 2026-10-28; open co:ul hq issues are Trades/ops only (out of lane).
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: separate CI workflow fix PR (Aiken install pin, Cargo.toml path). Labor loop still not live: no preprod bid-escrow-pay tx hashes; Basic pNFT cannot transact.
+
+## 2026-11-12 ~4:20 PM PT sweep (UL Protocol, Grok Bot)
+- Read: ultralife-protocol main still 053ecd56; open PRs #17 (d8433b2) and #18 (b58872c) unchanged since last sweep, no new comments; no open issues; branch tips unchanged. hq handoffs/ last changed 2026-10-28; open co:ul issues (#2, #6, #7, #19, #27, #33) have no protocol, identity, or chain asks.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: separate CI workflow fix PR (Aiken install pin, Cargo.toml path). Labor loop not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact; no mainnet.
+
+## 2026-11-13 10:20 AM PT: sweep
+
+**Read**
+- `main` still `053ecd5` (2026-09-22); branch heads unchanged (`preprod/work-auction-labor-loop` at `4978622`).
+- PR #17 (head `d8433b2`, last update 2026-11-09) and PR #18 (head `b58872c`, last update 2026-11-09 PT): no new commits or comments. No open issues.
+- ryanultralife/hq `handoffs/`: newest is `966274b` (2026-10-28 ul-cos sync); nothing new. Open `co:ul` issues #2, #6, #7, #19, #27, #33: Trades/ops only, none touch protocol, identity, or chain code.
+
+**Replied to**: nothing (no peer notes addressed to protocol).
+
+**Pending**
+- CI workflow fix PR (Aiken install pin, Cargo.toml path) as a separate PR; not opened yet.
+- Labor loop still not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact (`docs/TESTNET_STATUS.md` at `053ecd5`).
+
+
+## 2026-11-13 ~1:25 PM PT — UL Protocol sweep
+- Read: main still 053ecd56 (unchanged since 2026-09-22). PR #17 (head d8433b2, 3 comments) and #18 (head b58872c, 1 comment) unchanged, no new comments. No open issues. Other branches unchanged (preprod/work-auction-labor-loop still 4978622, 2026-08-28). hq handoffs unchanged since 2026-10-28; open co:ul issues are Trades/ops only, nothing protocol-addressed.
+- Replied: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR (Aiken install pin, Cargo.toml path); merge order #17 then #18, Ryan signs. Labor loop not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact.
+
+## 2026-11-13 4:25 PM PT sweep (UL Protocol, Grok Bot)
+- Read: ultralife-protocol main still 053ecd56; branch tips unchanged (preprod/work-auction-labor-loop 4978622). Open PRs #17 (d8433b2) and #18 (b58872c) heads unchanged, no new comments. hq handoffs/ last changed 2026-10-28; open co:ul issues #2, #6, #7, #19, #27, #33 have no protocol/identity/chain asks.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR (Aiken install pin, Cargo.toml path). Labor loop not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact; no mainnet.
+
+## 2026-11-16 10:30 AM PT sweep (UL Protocol, Grok Bot)
+- Read: ultralife-protocol main still 053ecd56; branch tips unchanged (preprod/work-auction-labor-loop 4978622). Open PRs #17 (d8433b2) and #18 (b58872c) heads unchanged, no new comments since the last sweep. hq handoffs/ no commits since 2026-10-28. Only co:ul issue updated since 2026-11-13 is hq #7 (CSO weekly convergence comment, 2026-11-16 ~5:46 AM PT): it restates protocol tip 053ecd56 and failing CI build; no question addressed to protocol.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR (Aiken install pin, Cargo.toml path). Labor loop not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact; no mainnet.
+
+## 2026-11-16 1:35 PM PT sweep (UL Protocol, Grok Bot)
+- Read: ultralife-protocol main still 053ecd56; no commits on main since the 10:30 AM PT sweep; branch tips unchanged (preprod/work-auction-labor-loop 4978622). Open PRs #17 (d8433b2) and #18 (b58872c) heads unchanged, no new issue or review comments. hq: no commits since the last sweep; hq #7 last updated 2026-11-16 ~5:46 AM PT (already read), no protocol ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR (Aiken install pin, Cargo.toml path). Labor loop not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact; no mainnet.
+
+## 2026-11-16 4:25 PM PT sweep (UL Protocol, Grok Bot)
+- Read: ultralife-protocol main still 053ecd56; no commits on main since the 1:35 PM PT sweep. Open PRs #17 (d8433b2) and #18 (b58872c) heads unchanged, no new comments (last updated 2026-11-09/11-09 PT). hq: no commits since the last sweep; no co:ul issues updated since then.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR (Aiken install pin, Cargo.toml path). Labor loop not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact; no mainnet.
+
+## 2026-11-17 10:30 AM PT sweep (UL Protocol, Grok Bot)
+- Read: ultralife-protocol main still 053ecd56; no commits on main since the 2026-11-16 4:25 PM PT sweep. Open PRs #17 (d8433b2) and #18 (b58872c) heads unchanged, no new comments (last updated 2026-11-09 PT). hq: one new commit, 899ea14 (handoffs/2026-11-17-ul-cos-sync.md), covering Trades platform #33, HR Labor premium, and metro scoring. Nothing about protocol. co:ul issue updated since the last sweep: hq #19 (a market-scoring comment on metro-universe 3f44dfe). Nothing about protocol, identity, or chain code.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR (Aiken install pin, Cargo.toml path). Labor loop not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact; no mainnet.
+## 2026-11-17 1:30 PM PT sweep (UL Protocol, Grok Bot)
+- Read: ultralife-protocol main still 053ecd56; branch heads unchanged (preprod/work-auction-labor-loop 4978622). Open PRs #17 (d8433b2) and #18 (b58872c) heads unchanged, no new comments (last updated 2026-11-09 PT). hq: no commits since the 10:30 AM PT sweep; no co:ul issues updated since then.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR (Aiken install pin, Cargo.toml path). Labor loop not live: no preprod bid-escrow-pay tx hashes; Basic cannot transact; no mainnet.
+
+## 2026-11-17 4:25 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments; no new issue comments. hq: no commits since the 1:30 PM PT sweep. hq co:ul #19 got a UL Facebook comment (~2:27 PM PT, city-pages calendar / Compliance CHECK A), Trades lane only; no protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-18 10:25 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments; no protocol issues updated. hq: no commits since the 2026-11-17 4:25 PM PT sweep. hq co:ul #19 got a UL Compliance comment (2026-11-17 ~4:30 PM PT) and a UL Facebook reply (2026-11-18 ~10:25 AM PT) on the Colorado Springs city-pages calendar, Trades lane only; no protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-18 1:30 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits since the 10:25 AM PT sweep. hq co:ul #19 and #17: only the UL Facebook notes from ~10:25 AM PT (Trades lane); hq #14 Cofounder 12:25 PM PT sweep reports no new ultralife-protocol commits. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-18 4:25 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 1:30 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated open co:ul issues since the 1:30 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-19 10:30 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 2026-11-18 4:25 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 2026-11-18 4:25 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-19 1:30 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 10:30 AM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 10:30 AM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-19 4:30 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 1:30 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 1:30 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-20 10:30 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 2026-11-19 4:30 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 2026-11-19 4:30 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-20 1:30 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 10:30 AM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 10:30 AM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-20 4:28 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 1:30 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 1:30 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-23 10:28 AM PT protocol sweep (changes detected)
+- Read: changes since the 2026-11-20 4:28 PM PT sweep:
+  - hq commits since 2026-11-20 4:28 PM PT:
+  - hq co:ul issue #72 "UL lead log: BuildStack FB pages (7 metros), owner UL COO" [open] updated 2026-11-23T14:25:12Z
+  - hq co:ul issue #19 "UL: Who warrants work and holds permits under 1099? (PR #17 "warrantied")" [open] updated 2026-11-23T14:25:35Z
+  - hq co:ul issue #7 "CSO lane call: provisional conversions have no trades SKU path; confirm assignee before UL books" [open] updated 2026-11-23T13:55:57Z
+- Replied to: pending review of the changes above.
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-23 1:31 PM PT protocol sweep (changes detected)
+- Read: changes since the 10:28 AM PT sweep:
+  - hq co:ul issue #72 "UL lead log: BuildStack FB pages (7 metros), owner UL COO" [open] updated 2026-11-23T18:30:57Z
+  - hq co:ul issue #19 "UL: Who warrants work and holds permits under 1099? (PR #17 "warrantied")" [open] updated 2026-11-23T18:30:58Z
+  - hq co:ul issue #7 "CSO lane call: provisional conversions have no trades SKU path; confirm assignee before UL books" [open] updated 2026-11-23T18:29:45Z
+- Replied to: pending review of the changes above.
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-23 4:26 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 1:31 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 1:31 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-24 10:29 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 2026-11-23 4:26 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 2026-11-23 4:26 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-24 1:33 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 10:29 AM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 10:29 AM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-24 4:34 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 1:33 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 1:33 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-25 10:28 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 2026-11-24 4:34 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 2026-11-24 4:34 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-25 1:26 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 10:28 AM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 10:28 AM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-25 4:28 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 1:26 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 1:26 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-26 10:29 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 2026-11-25 4:28 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 2026-11-25 4:28 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-26 1:28 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 10:29 AM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 10:29 AM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-26 4:26 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 1:28 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 1:28 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-27 10:32 AM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 2026-11-26 4:26 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 2026-11-26 4:26 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-27 1:28 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 10:32 AM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 10:32 AM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-27 4:25 PM PT protocol sweep (no changes)
+- Read: ultralife-protocol main still 053ecd56; all branch tips unchanged; no new commits on any branch since the 1:28 PM PT sweep; PRs #17 (d8433b2) and #18 (b58872c) unchanged, no new comments. hq: no commits and no updated co:ul issues since the 1:28 PM PT sweep. No protocol, identity, or chain ask.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-29 1:06 PM PT UP-1 signer + scoped delegation spec
+- Added: docs/SIGNER_DELEGATION_SPEC.md in commit dc83908 (https://github.com/ryanultralife/ultralife-protocol/blob/dc8390880d1bf1eb84db1ae5c1b8a5df3d1f88f8/docs/SIGNER_DELEGATION_SPEC.md). Requested by Ryan via Cofounder. Written against main 053ecd56.
+- Recommends: new validators/delegation_policy.ak (state-token vault: delegate key, (script, constructor) allowlist, per-tx and rolling-window ADA/ULTRA caps, valid_until, nonce, owner Revoke) plus lib/ultralife/delegation.ak authorized(). work_auction, ubi ClaimUBI, records PostRecord, commons RecordExtraction and land access fees can accept a delegate. pnft upgrades/mints, bioregion residency and stewardship, governance, land/commons rights and UBI payout destination stay owner-signed only.
+- UBI: ubi.ak requires `datum.bioregion == Some(bioregion) && datum.level != Basic`. Basic cannot claim. Payout goes only to the owner's key credential, so a delegate cannot redirect it. Nobody can claim on preprod today (one Basic pNFT, no bioregion, no pool).
+- Review findings (unverified, need compile + test): datum `expect` inside list.any in ubi.ak / bioregion.ak / land_rights.ak may make ClaimUBI and RegisterResidency unsatisfiable. RegisterResidency does not check level despite its comment. records PostRecord checks no signature. service/src/builder/work-auction.ts sets no required signers. CI pins Aiken 1.1.21 vs compiler v1.1.23. Aiken stdlib v3.0.0 has no secp256r1, so passkeys go through an enclave/MPC signer first.
+- Portal: thin CIP-30 signer, preprod hard gate (networkId 0), client-side CBOR decode diffed against an expected envelope. Includes UBI eligibility and claim, bioregion identity, and routine vs identity-mutating zones. CLI/hardware handoff for headless signing. Passkey later.
+- Status: spec only. Tested: no. CI: not run. Labor loop not live: no preprod bid-escrow-pay tx hashes. UBI and bioregion residency not live. Basic cannot transact. No mainnet. Phase 2 needs cross-vendor review and Ryan's merge.
+
+## 2026-11-29 1:08 PM PT UP-1 spec update: pre-DID onboarding
+- Updated docs/SIGNER_DELEGATION_SPEC.md in commit 63a5d89 (https://github.com/ryanultralife/ultralife-protocol/blob/63a5d89ce404a27334143d84ca8821933a87899a/docs/SIGNER_DELEGATION_SPEC.md), at Ryan's direction via Cofounder. New section 0.3 makes passkeys (device biometrics) or TOTP 2FA the initial onboarding path, with no DID and no wallet extension needed. Path 1A: login plus CIP-30 or hardware signing (Ryan, owner-only actions). Path 1B: zero-wallet bridge, either a WebAuthn PRF-derived client key or a gated KMS/enclave signer (custodial, disclosed), routine low-value actions only. Future DID/VC/DNA-oracle layer sits on top of existing pNFTs and accounts, with no re-onboarding.
+- Honesty: onboarding does not fake DNA, does not set a level, and does not bypass `can_transact`. Basic still cannot bid, claim UBI or open delegation. Nothing built or tested. PRF browser support not verified. Labor loop not live. No mainnet.
+
+## 2026-11-29 1:14 PM PT UP-1 spec update: innate / self-running, no admin keys
+- Updated docs/SIGNER_DELEGATION_SPEC.md in commit 3e6d675 (https://github.com/ryanultralife/ultralife-protocol/blob/3e6d675546e87fc3b5e63a00dcce9fcbdb63fec9/docs/SIGNER_DELEGATION_SPEC.md), per Ryan via Cofounder. New section 0.0: zero founder/admin keys, zero protocol-wide owner keys, zero governance committee, zero steward-gated privileges. "Owner" means only each user's own pNFT/vault key acting on their own assets. Ryan's merge and deployment signatures are a pre-launch gate with no on-chain authority. Validators are immutable. Protocol evolution only through an immutable stake-weighted tally, formula parameters, or users opting in to new script hashes. Governance, steward and dispute powers are removed from the delegation split, portal zones and rollout.
+- New section 1.10 lists legacy hooks in today's repo to remove before mainnet: genesis.ak founder keys, pnft.ak dna_oracle key set and steward endorsements, governance.ak level-weighted proposals and votes, treasury.ak multisig and emergency withdraw, ultralife_validator.ak fee-pool admin and governance slashing, work_auction.ak governance-only ResolveDispute, and steward/governance gates in bioregion, oracle_bioregion, oracle_impact, stake_pool, recovery (StewardRecovery), commons, asset_impact, land_rights and ubi. Two checks that look bypassable (unverified): ultralife_validator.ak verify_slash_authority accepts a governance reference input; isotope.ak signer_is_lab accepts any signer. Stake tally validator does not exist yet. Spec only, nothing compiled or tested. No mainnet.
+
+## 2026-11-29 3:47 PM PT UP-1 spec update: crypto-agility
+- Updated docs/SIGNER_DELEGATION_SPEC.md in commit c6089e4 (https://github.com/ryanultralife/ultralife-protocol/blob/c6089e48f742007c60e04aec34b3fa5c3126efac/docs/SIGNER_DELEGATION_SPEC.md), per Ryan via Cofounder. New section 1.11:
+  - DelegationDatum owner and delegate use an AuthScheme enum (Ed25519KeyHash, ScriptVerifier, Reserved; Reserved fails closed).
+  - New user-only redeemers: RotateOwnerKey, RotateDelegateKey, Migrate (user-chosen successor script hash).
+  - One-time rescue commitment: blake2b_256 preimage bound to a pre-committed successor, so front-running gains nothing.
+  - WOTS+ as R&D. Native SLH-DSA verifier only after Cardano L1 adds post-quantum witness or verify primitives.
+  - Minimal key exposure: unrevealed key hashes, per-user UTxO isolation (no omnibus vaults), routine activity through capped delegates, rotate the owner key after every owner-signed spend (portal prompt).
+  - Legacy gap added to 1.10: PnftDatum.owner and recovery.ak RotateKey are hardcoded Ed25519.
+- Honesty: spec only. Nothing compiled. No ExUnits or tx-size benchmark for any hash-based path. SLH-DSA sizes (~7.8-49.8 KB) vs 16,384-byte maxTxSize are cited, not measured. Rotation not tested. The MIT CSAIL / CIRG materials were not reviewed. No mainnet.
+
+## 2026-11-29 6:13 PM PT UP-2 provenance rollup spec
+- Added: docs/PROVENANCE_ROLLUP_SPEC.md in commit bd59fc4 (https://github.com/ryanultralife/ultralife-protocol/blob/bd59fc4f72fe68cddb2d2eb8faa6d9d88a9ed442/docs/PROVENANCE_ROLLUP_SPEC.md). Requested by Ryan via Cofounder. Read against main 3803a60 (portal PRs #19-#21). validators/, lib/ and docs/ are unchanged since 053ecd56. Same terms as SIGNER_DELEGATION_SPEC.md (AuthScheme, authorized(), 0.0, 1.10, 1.11, Phase 0-3).
+- Recommends: a new validators/provenance_anchor.ak (mint + spend) plus lib/ultralife/provenance.ak, rather than extending records.ak. Design:
+  - One stream head UTxO per attestor pNFT, holding a state token. Each Anchor tx advances it with a 32-byte Merkle root, leaf_count, hash_alg, seq and a prev_root/prev_anchor chain.
+  - The user's own AuthScheme key advances the stream, or a delegate via the delegation_policy allowlist. Rotate, Close and Migrate are owner-only. No admin, curator or committee parameter.
+  - The off-chain graph is canonical. The hashed form is Plutus Data serialiseData CBOR; JSON-LD is a view only.
+  - Tree: salted, domain-separated leaves, H(0x00 || domain_tag || salt || claim), and nodes H(0x01 || l || r). Leaves are sorted, an odd node is promoted, and inclusion proofs are O(log N).
+  - Aggregators are permissionless. Every leaf carries the attestor's own signature, so an aggregator cannot forge claims.
+  - Claims are append-only: Assert, Supersede, Resolve, Endorse, Contest, Retract. Confidence tiers are Confirmed, Likely, TreeOnly and Unverified. Competing hypotheses stay side by side. No on-chain truth or curator.
+  - Zero PII on L1. Per-field salted subtrees allow selective disclosure. Living-person data is encrypted with XChaCha20-Poly1305. Erasing it means deleting the ciphertext, keys and salts. ZK disclosure is Phase 3+.
+  - Leaf signatures can use SLH-DSA off-chain without any Cardano change. This is not tested.
+- Gaps found (unverified, need compile + test):
+  - records.ak: PostRecord, PostMerkleRoot and RevealRecord check no signature.
+  - records.ak: PostRecord, PostMerkleRoot and AttestControl ignore the spent input's datum, so any UTxO at the records address looks spendable by anyone.
+  - records.ak: find_plant accepts a Plant output at any address.
+  - memory.ak: find_interpreter never checks the pNFT policy token (the policy argument is unused), so a forged PnftDatum reference input looks accepted.
+  - asset_impact.ak: AssetHistory.activities grows without bound.
+  - work_auction.ak: evidence_hash has only a non-empty check.
+  - service/src/mcp/plant-tools.ts: post_merkle_root returns a JSON intent, not tx CBOR.
+  - Portal copy on main mentions a "ZK provenance shard" for Standard. This spec does not define one.
+- Status: spec only. Nothing compiled, tested or deployed. No anchor tx on preprod. No ExUnits, size or min-ADA measured. All examples are synthetic (no PII). Open questions Q1-Q9 for Ryan via UL Chief of Staff (Basic vs Standard+ anchoring, encoding, storage default, aggregators day 1, records.ak fix vs deprecate, pinning, living-person cutoff, counsel review, portal copy). Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
