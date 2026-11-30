@@ -1,0 +1,14 @@
+{
+  "_comment": [
+    "Parameter profile for the preprod provenance rehearsal. No secrets, no wallets.",
+    "Ownerless invariant: no founder/admin/committee key appears here.",
+    "pnft.dna_oracle = [] with oracle_threshold = 1 makes UpgradeStandard / UpgradeWardToStandard impossible under this policy. That is intended: the DNA path is spec only and not offered. No fake DNA oracle.",
+    "pnft.bioregion_registry = empty: bioregion's own config takes pnft_policy, so a real value is circular. MintBasic does not read it. DECISION NEEDED before mainnet.",
+    "Values 'UNDECIDED' are applied as 28 zero bytes so the hash can be computed. Scripts depending on them (records, memory) are rehearsal-only until the value is decided; their hashes WILL change.",
+    "'@name' means: the script hash computed earlier in APPLY_ORDER."
+  ],
+  "pnft": { "bioregion_registry": "", "dna_oracle": [], "oracle_threshold": 1 },
+  "provenance_anchor": { "pnft_policy": "@pnft_policy" },
+  "records": { "token_policy": "UNDECIDED", "pnft_policy": "@pnft_policy", "bioregion_policy": "UNDECIDED" },
+  "memory": { "token_policy": "UNDECIDED", "token_name_utf8": "", "pnft_policy": "@pnft_policy", "initial_vitality": 100, "resonance_pool": "" }
+}

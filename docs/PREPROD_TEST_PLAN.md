@@ -116,3 +116,70 @@ Target: real preprod **bid → escrow → evidence → pay** tx hashes (the main
 ## 6. Reporting
 
 For every executed step, post in the PR / `NOTES.md`: date and time (PT), network (preprod), tx hash, script hash used, ExUnits from the node's evaluation, tx size, min-ADA, and pass / fail. Cells with no real tx stay blank.
+
+## 7. UP-5 harness status (2026-11-29 PT, from `main` `c33715fd`)
+
+Harness: `scripts/preprod-rehearsal/` (README there). **Still nothing executed on preprod. No tx hashes.**
+
+### 7.1 Parameter application (local, `aiken blueprint apply`, Aiken v1.1.23)
+
+`plutus.json` rebuilt from `c33715fd` is byte-identical to the committed one. Each applied hash below
+agrees three ways: Aiken blueprint, `aiken blueprint hash`, and JS `blake2b_224(0x03 || compiledCode)`.
+Profile: `scripts/preprod-rehearsal/rehearsal-params.preprod.json`.
+
+| Order | Script | Param (CBOR) | Unapplied hash / bytes | Applied hash | Applied bytes |
+|---|---|---|---|---|---|
+| 1 | `pnft_policy` | `PnftConfig { #"", [], 1 }` = `d8799f408001ff` | `238f9029…b88c` / 9,969 | `9e0b09f3adc01c20244ad0815d0ee0e1ae1c7ce579ced42d29361d12` | 9,981 |
+| 1 | `pnft_spend` | same | `d0364f2b…b5d8` / 1,232 | `e5ee7e9f0c70df3a5e8646fed3a404b9cbf33f1cd28c532f5b874f28` | 1,244 |
+| 2 | `provenance_anchor` | `pnft_policy` hash | `f205dcf2…5b4d` / 8,156 | `0ebc2e588bed2bd4ff8f0334888ea8b24e99750520fc6f3427137bb7` | 8,191 |
+| 3 | `records` | `{ UNDECIDED, pnft_policy, UNDECIDED }` | `99f763fa…9dba` / 12,877 | `115679cd…ab6f` (rehearsal-only) | 12,975 |
+| 4 | `memory` | `{ UNDECIDED, "", pnft_policy, 100, #"" }` | `2e07160e…d6dc` / 5,540 | `9ffb9ff7…47af` (rehearsal-only) | 5,613 |
+
+- `dna_oracle = []`, `oracle_threshold = 1`: no `UpgradeStandard` is possible under this policy. Intended. No DNA oracle.
+- `bioregion_registry = #""`: a real value is circular (bioregion takes `pnft_policy`). `MintBasic` does not read it.
+- `records.token_policy` needs a one-shot `token.token_policy(GenesisConfig { genesis_utxo, … })`, and
+  `records.bioregion_policy` needs a deployed bioregion. Until decided, `records` / `memory` hashes are rehearsal-only.
+
+### 7.2 Min-ADA (computed with CSL from live preprod `coinsPerUTxOByte = 4310`, read via Koios; not on chain)
+
+| UTxO | Min-ADA |
+|---|---|
+| ref script `pnft_policy` | 44.030960 tADA |
+| ref script `pnft_spend` | 6.374490 tADA |
+| ref script `provenance_anchor` | 36.316060 tADA |
+| ref script `records` | 56.935100 tADA |
+| ref script `memory` | 25.204880 tADA |
+| all five ref scripts | 168.861490 tADA |
+| stream head (seq 2, delegate set) | 2.525660 tADA |
+| Basic pNFT UTxO | 1.736930 tADA |
+
+`pnft_policy` + `provenance_anchor` (18,172 B) do not fit one tx (`maxTxSize` 16,384). One big script per deploy tx.
+The rehearsal can also attach scripts inline (no reference deploy needed for steps 2–3).
+
+### 7.3 Off-chain parity and local simulation
+
+- `lib/ultralife/provenance_vectors.ak` (generated): 18/18 Aiken tests pin the JS `leaf_hash`, `node_hash`,
+  Merkle root and proofs, `derive_stream_id`, `pnft_id`, and Plutus-Data CBOR of `AnchorDatum`, `PnftDatum`,
+  and the redeemers to the on-chain code. Full `aiken check`: 291/291.
+- `--mode=dry-run`: 27/27 checks (hashes, sizes, min-ADA, seq 1 / seq 2 proofs, tamper / wrong-index / cross-batch rejections).
+- `--mode=offline-sim`: 25/25. Every tx built by the same code as the live path, against **synthetic** UTxOs, evaluated by
+  `aiken tx simulate` with the preprod slot config and live preprod cost models. Local numbers, not preprod measurements:
+
+| Step | Unsigned size | ExUnits (mem / cpu) |
+|---|---|---|
+| `MintBasic` (inline script) | 10,620 B | 234,691 / 78,674,448 |
+| `OpenStream` (inline) | 9,015 B | 455,311 / 169,098,405 |
+| `Anchor` 0→1 (owner) | 9,023 B | 496,394 / 170,659,405 |
+| `Anchor` 1→2 (delegate) | 9,023 B | 512,320 / 176,198,133 |
+| `RotateAuth` (owner) | 9,087 B | 433,940 / 146,061,624 |
+| `CloseStream` + `BurnStream` | 8,602 B | 219,764 / 68,376,089 + 44,762 / 12,484,803 |
+| NEG `RotateAuth` by delegate | — | script failure (expected) |
+| NEG `CloseStream` by stranger | — | script failure (expected) |
+
+One vkey witness adds 106 B. With reference scripts, each tx drops by roughly the script size.
+
+### 7.4 Gaps now
+
+- G1: closed for reference scripts (`--step deploy-refs`, unsigned). Parameter application runs locally with the Aiken CLI.
+- G2: closed for `MintBasic` and the provenance lifecycle plus the Merkle / proof library. **Open** for `records` / `memory` (section 4).
+- P1: a Blockfrost key is optional. Without one the harness uses keyless Koios. Koios reads and Ogmios evaluation were exercised (see PR); Koios submit has not been exercised yet.
