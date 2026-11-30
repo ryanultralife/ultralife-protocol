@@ -173,7 +173,7 @@ Rules on top of the encoding:
 - Maps are not used in hashed claim bodies. Use constructor fields and lists sorted by a defined key.
 - Each envelope carries `envelope_schema` (Int). A schema change is a new number, never a silent edit.
 
-Alternative (open question Q2): JSON + JCS (RFC 8785). It is easier to read and inspect, but needs a second encoder for any on-chain check and is risky around number canonicalization. Not recommended as the hashed form.
+Alternative (not used; Locked Decision 2 chose Plutus Data CBOR): JSON + JCS (RFC 8785). It is easier to read and inspect, but needs a second encoder for any on-chain check and is risky around number canonicalization. Not recommended as the hashed form.
 
 ### 2.3 Content-addressed storage tiers
 
@@ -192,7 +192,7 @@ A storage locator is never required to verify a disclosed claim. Verification ne
 - Old roots are **never lost**. Every prior head was an inline datum in a confirmed tx body, permanently in ledger history, verifiable by anyone with an archival source (own node + db-sync, Koios, Blockfrost, etc.). The live UTxO is just the current head.
 - `stream_id = blake2b_256("ULP/stream/v1" ‖ attestor_pnft ‖ domain_tag ‖ stream_nonce)`. 32 bytes, which fits Cardano's 32-byte asset-name limit.
 - A user may open several streams (per domain, per project, per family tree) and shard them to avoid UTxO contention (UP-1 1.9).
-- Optional, open question Q6: a `Pin` path that also sends a copy of a chosen anchor datum to an always-fail address so it stays in the live UTxO set forever. That costs locked min-ADA per pin, not measured.
+- Deferred to v2 (Locked Decision 5): a `Pin` path that also sends a copy of a chosen anchor datum to an always-fail address so it stays in the live UTxO set forever. That costs locked min-ADA per pin, not measured.
 
 **Script parameters (no keys):** `pnft_policy: PolicyId`, `delegation_policy: ScriptHash`. No admin, curator, or committee parameter. Reference script locked at an always-fail address at deploy (UP-1 0.0).
 
@@ -333,7 +333,7 @@ Status flags (separate from tier):
 
 ### 4.4 Multi-attestor endorsement without a curator
 
-- Any pNFT holder may `Endorse` / `Contest` by anchoring in **their own** stream. Level requirement is **open question Q1**.
+- Any pNFT holder may `Endorse` / `Contest` by anchoring in **their own** stream. Any pNFT level, including `Basic`, may `Endorse` / `Contest` in their own stream (Locked Decision 1).
 - There is no on-chain tally, no threshold that turns a claim "true," no steward vote, and no curator list.
 - Clients compute trust views from open inputs: citation classes, attestor pNFT level and history, independence of endorsers, and the viewer's own policy. The default open-source view policy is versioned and published. Users can choose others.
 - Sybil note: endorsement counts mean little without identity strength. Clients weight by pNFT level and citation quality, not raw counts. This is a client concern, not an on-chain privilege.
@@ -346,7 +346,7 @@ Status flags (separate from tier):
 
 No name, date of birth, address, place of birth tied to a living person, relationship statement about a living person, raw or derived DNA data, photo, or free text in any **datum, redeemer, or tx metadata**. L1 sees only: roots, counts, sequence numbers, hash/scheme tags, pNFT asset names, and `AuthScheme` credentials. `AnchorDatum` has no free-text field (2.4 step 6).
 
-Living-person default (client policy, open question Q7): treat a person as living unless a death record is cited or birth was more than ~100–110 years ago. Living-person claims default to the encrypted tier.
+Living-person default (client policy, Locked Decision 7): treat a person as living unless a death record is cited or birth was more than 110 years ago. Living-person claims default to the encrypted tier.
 
 Attestor linkage note: a stream reveals that "pNFT P anchored N claims in domain Lineage at time T." That is metadata about the attestor, not about the subjects. Users who want less linkage use separate streams or a self-run aggregator. This is not anonymity, consistent with `docs/TX_PRIVACY.md` ("Identity stays. The payload can hide.").
 

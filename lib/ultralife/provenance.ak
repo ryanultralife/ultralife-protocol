@@ -205,7 +205,9 @@ pub fn domain_ok(domain: ClaimDomain) -> Bool {
   }
 }
 
-/// leaf_hash = H(0x00 || domain_byte || salt || claim_bytes). Salt is 32 bytes.
+/// leaf_hash = H(0x00 || len(domain_tag) || domain_tag || salt || claim_bytes).
+/// domain_tag includes Custom{tag}, so two Custom domains cannot collide.
+/// Salt is 32 bytes. len(domain_tag) fits in one byte (1..33).
 pub fn leaf_hash(
   alg: HashAlg,
   domain: ClaimDomain,
@@ -213,9 +215,12 @@ pub fn leaf_hash(
   claim_bytes: ByteArray,
 ) -> ByteArray {
   expect bytearray.length(salt) == 32
-  let body =
-    bytearray.push(bytearray.concat(salt, claim_bytes), domain_byte(domain))
-  hash_with(alg, bytearray.push(body, 0))
+  let dtag = domain_tag(domain)
+  let header =
+    bytearray.push(#"", 0)
+      |> bytearray.concat(bytearray.push(#"", bytearray.length(dtag)))
+      |> bytearray.concat(dtag)
+  hash_with(alg, bytearray.concat(header, bytearray.concat(salt, claim_bytes)))
 }
 
 /// node_hash = H(0x01 || left || right).
@@ -354,17 +359,15 @@ pub fn delegate_ok(d: Option<AuthScheme>) -> Bool {
   }
 }
 
-/// stream_id = blake2b_256("ULP/stream/v1" || pnft_id || domain_tag || cbor(seed))
+/// stream_id = blake2b_256("ULP/stream/v1" || cbor(pnft_id, domain_tag, seed))
+/// CBOR-tuple encoding prevents delimiter-free concatenation collisions.
 pub fn derive_stream_id(
   pnft_id: AssetName,
   domain: ClaimDomain,
   seed: OutputReference,
 ) -> ByteArray {
   blake2b_256(
-    stream_tag
-      |> bytearray.concat(pnft_id)
-      |> bytearray.concat(domain_tag(domain))
-      |> bytearray.concat(cbor.serialise(seed)),
+    bytearray.concat(stream_tag, cbor.serialise((pnft_id, domain_tag(domain), seed))),
   )
 }
 
@@ -416,6 +419,15 @@ test claim_domain_changes_leaf_hash() {
   leaf_hash(Blake2b256, Lineage, salt_a, #"aa") != leaf_hash(
     Blake2b256,
     Work,
+    salt_a,
+    #"aa",
+  )
+}
+
+test custom_domains_with_different_tags_change_leaf_hash() {
+  leaf_hash(Blake2b256, Custom { tag: "sandbox_test" }, salt_a, #"aa") != leaf_hash(
+    Blake2b256,
+    Custom { tag: "iso_cert" },
     salt_a,
     #"aa",
   )

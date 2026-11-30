@@ -86,7 +86,9 @@ validator records(config: RecordsConfig) {
     let own_cred = own_in.output.address.payment_credential
     when redeemer is {
       CreateRecord { record } ->
-        !is_owned_row(datum) && validate_create_record(tx, record, config)
+        // Never spend/destroy a typed records row (Record, AvatarStats,
+        // BioregionStats, Plant, Attest). Only a seed UTxO with no datum.
+        datum == None && validate_create_record(tx, record, config)
       AggregateAvatar { pnft, bioregion, cycle } -> {
         expect Some(Record(r)) = datum
         ( r.sender == pnft || r.recipient == pnft ) && r.cycle == cycle && validate_aggregate_avatar(
@@ -113,20 +115,28 @@ validator records(config: RecordsConfig) {
       PostRecord { record } -> {
         // Spend one of the signer's own Plant rows; write the next one here.
         expect Some(Plant(prev)) = datum
-        auth_signed(tx, prev.auth) && auth_signed(tx, record.auth) && validate_post_record(
+        single_own_input(tx, own_cred) && auth_signed(tx, prev.auth) && auth_signed(
           tx,
-          record,
-          own_cred,
-        )
+          record.auth,
+        ) && validate_post_record(tx, record, own_cred)
       }
       RevealRecord { record_id } ->
-        validate_reveal(tx, datum, record_id, own_cred)
+        single_own_input(tx, own_cred) && validate_reveal(
+          tx,
+          datum,
+          record_id,
+          own_cred,
+        )
       PostMerkleRoot { .. } ->
         fail @"PostMerkleRoot is deprecated: use provenance_anchor Anchor"
       AttestControl { attest } -> {
         // Only the issuer may renew or replace its own witness row.
         expect Some(Attest(prev)) = datum
-        prev.issuer == attest.issuer && validate_attest(tx, attest, own_cred)
+        single_own_input(tx, own_cred) && prev.issuer == attest.issuer && validate_attest(
+          tx,
+          attest,
+          own_cred,
+        )
       }
     }
   }
@@ -153,7 +163,7 @@ fn validate_create_record(
   // 1. Must be called from token spend (verify token validator is being executed)
   let from_token_spend = verify_token_spend(tx, config.token_policy)
   // 2. Record slot must match transaction
-  let current_slot = get_slot(tx)
+  expect Some(current_slot) = get_slot(tx)
   let slot_valid = record.slot == current_slot
   // 3. Record cycle must be correct
   let expected_cycle = current_cycle(current_slot)
@@ -364,7 +374,7 @@ fn validate_finalize_cycle(
   config: RecordsConfig,
 ) -> Bool {
   // 1. Must be after cycle end
-  let current_slot = get_slot(tx)
+  expect Some(current_slot) = get_slot(tx)
   let end = cycle_end(cycle)
   let after_cycle = current_slot > end
   // 2. Stats must be marked finalized
@@ -396,7 +406,7 @@ fn validate_reveal(
   own_cred: Credential,
 ) -> Bool {
   expect Some(Plant(prev)) = datum
-  let slot = get_slot(tx)
+  expect Some(slot) = get_slot(tx)
   expect prev.subject == record_id || prev.commit == record_id
   expect Some(next) = find_plant(tx.outputs, own_cred)
   auth_signed(tx, prev.auth) && next.auth == prev.auth && next.schema == Reveal && next.seal == None && next.subject == prev.subject && next.collective == prev.collective && next.bioregion == prev.bioregion && bytearray.length(
@@ -409,20 +419,11 @@ fn validate_attest(
   attest: ControlAttest,
   own_cred: Credential,
 ) -> Bool {
-  let slot = get_slot(tx)
+  expect Some(slot) = get_slot(tx)
   attest.issuer != #"" && attest.subject != #"" && attest.expiry_slot > slot && list.has(
     tx.extra_signatories,
     attest.issuer,
   ) && attest_written(tx, attest, own_cred)
-}
-
-/// Plant and Attest rows belong to their signers. UBI paths never spend them.
-fn is_owned_row(datum: Option<RecordsDatum>) -> Bool {
-  when datum is {
-    Some(Plant(_)) -> True
-    Some(Attest(_)) -> True
-    _ -> False
-  }
 }
 
 /// At least `threshold` distinct keys from auth.key_hashes signed the tx.
@@ -449,9 +450,11 @@ fn tag_event_ok(record: RecordDatum) -> Bool {
 }
 
 fn spine_ok(tx: Transaction, record: RecordDatum) -> Bool {
-  bytearray.length(record.commit) == 32 && record.slot == get_slot(
-    tx,
-  ) && list.all(record.auth.key_hashes, fn(k) { bytearray.length(k) == 28 }) && record.collective != #"" && record.bioregion != #""
+  expect Some(slot) = get_slot(tx)
+  bytearray.length(record.commit) == 32 && record.slot == slot && list.all(
+    record.auth.key_hashes,
+    fn(k) { bytearray.length(k) == 28 },
+  ) && record.collective != #"" && record.bioregion != #""
 }
 
 fn plant_written(
@@ -470,13 +473,15 @@ fn find_plant(outputs: List<Output>, own_cred: Credential) -> Option<RecordDatum
     list.filter(outputs, fn(o) { o.address.payment_credential == own_cred }),
     fn(out) {
       when out.datum is {
-        InlineDatum(data) -> {
-          expect wrapped: RecordsDatum = data
-          when wrapped is {
-            Plant(rec) -> Some(rec)
-            _ -> None
+        InlineDatum(data) ->
+          if data is wrapped: RecordsDatum {
+            when wrapped is {
+              Plant(rec) -> Some(rec)
+              _ -> None
+            }
+          } else {
+            None
           }
-        }
         _ -> None
       }
     },
@@ -492,24 +497,44 @@ fn attest_written(
     list.filter(tx.outputs, fn(o) { o.address.payment_credential == own_cred }),
     fn(out) {
       when out.datum is {
-        InlineDatum(data) -> {
-          expect wrapped: RecordsDatum = data
-          when wrapped is {
-            Attest(a) -> a == attest
-            _ -> False
+        InlineDatum(data) ->
+          if data is wrapped: RecordsDatum {
+            when wrapped is {
+              Attest(a) -> a == attest
+              _ -> False
+            }
+          } else {
+            False
           }
-        }
         _ -> False
       }
     },
   )
 }
 
-fn get_slot(tx: Transaction) -> Int {
+/// Finite validity interval required. An unbounded lower bound must not
+/// default to slot 0 (that would revive expired attestations and stamp
+/// RevealRecord with slot 0).
+fn get_slot(tx: Transaction) -> Option<Int> {
   when tx.validity_range.lower_bound.bound_type is {
-    Finite(slot) -> slot
-    _ -> 0
+    Finite(lo) ->
+      when tx.validity_range.upper_bound.bound_type is {
+        Finite(hi) ->
+          if lo >= 0 && hi >= lo {
+            Some(lo)
+          } else {
+            None
+          }
+        _ -> None
+      }
+    _ -> None
   }
+}
+
+/// Exactly one input at this script, so Post/Reveal/Attest cannot merge two
+/// rows onto a single output and destroy one of them.
+fn single_own_input(tx: Transaction, own_cred: Credential) -> Bool {
+  list.count(tx.inputs, fn(i) { i.output.address.payment_credential == own_cred }) == 1
 }
 
 fn verify_token_spend(tx: Transaction, policy: PolicyId) -> Bool {
@@ -1028,4 +1053,58 @@ test create_record_on_attest_row_fails() {
     },
     r_tx(a, [], r_other),
   )
+}
+
+test records_create_record_on_avatar_or_bioregion_stats_fails() fail {
+  let avatar =
+    AvatarStats(
+      AvatarCycleStats {
+        pnft: "pnft_a",
+        bioregion: "b",
+        cycle: 0,
+        tx_sent: 0,
+        volume_sent: 0,
+        tx_received: 0,
+        volume_received: 0,
+        unique_counterparties: 0,
+        net_impact: 0,
+        labor_count: 0,
+        remediation_count: 0,
+      },
+    )
+  let bio =
+    BioregionStats(
+      BioregionCycleStats {
+        bioregion: "b",
+        cycle: 0,
+        internal_volume: 0,
+        export_volume: 0,
+        import_volume: 0,
+        total_volume: 0,
+        unique_participants: 0,
+        labor_transactions: 0,
+        net_impact: 0,
+        active_count: 0,
+      },
+    )
+  let r =
+    CreateRecord {
+      record: TransactionRecord {
+        sender: "pnft_a",
+        sender_bioregion: "b",
+        recipient: "pnft_b",
+        recipient_bioregion: "b",
+        amount: 1,
+        tx_type_code: 0,
+        compound_flows: [],
+        impact_accrued_to: "pnft_a",
+        slot: r_slot,
+        cycle: current_cycle(r_slot),
+      },
+    }
+  r_spend(avatar, r, r_tx(avatar, [], r_other)) || r_spend(
+    bio,
+    r,
+    r_tx(bio, [], r_other),
+  ) || r_spend(r_ubi_row(), r, r_tx(r_ubi_row(), [], r_other))
 }

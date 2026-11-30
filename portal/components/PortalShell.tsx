@@ -381,9 +381,10 @@ const PNFT_IDENTITY_LEVELS = [
     badge: 'Spec Only (Not Live)',
     canTransact: true,
     canClaimUbi: true,
-    requirement: 'DNA-verified upgrade (UpgradeStandard). Protocol spec only, not offered. No ZK component is built (ZK selective disclosure is Phase 3+ R&D).',
+    requirement:
+      'Privacy-preserving DNA-marker hash (spec only, not live). ZK selective disclosure is Phase 3+ and is not built.',
     summary:
-      'Unlocks full ULTRA settlement, work auctions, 50 ULTRA curve bootstrap grant (spec), and UBI eligibility once assigned to a bioregion.'
+      'Unlocks full ULTRA settlement, work auctions, 50 ULTRA curve bootstrap grant (spec), and UBI eligibility once assigned to a bioregion. Once live, reputation and ratings are derived only from verifiable provenance, not from reviews.'
   },
   {
     level: 'Verified',
@@ -458,7 +459,7 @@ const FULL_LLMS_TXT = `${CLEANED_LLMS_TXT}
 - CIP-14 Fingerprint: asset1zqpf9a550pddcwa3t0tzjwgmdjgc2jgx5ylaxm
 - Mint Tx Hash: 959f5ba634a5fc5f0d9072c4b26c78536f7ec130689489233a3aa9aff8bfe51d
 - Block: 4,379,169 | Epoch: 268 | Timestamp: 2026-02-01T03:14:10Z
-- Honest Gaps: work_auction (bid-escrow-pay) has 0 live Preprod tx hashes; Standard DNA upgrade is spec-only; CI has an Aiken pin mismatch (workflow installs v1.1.21 vs aiken.toml v1.1.23; first observed at 053ecd56 and still needs a dedicated fix).
+- Honest Gaps: work_auction (bid-escrow-pay) has 0 live Preprod tx hashes; Standard DNA-marker hash upgrade is spec-only; ZK selective disclosure is Phase 3+ and is not built; CI has an Aiken pin mismatch (workflow installs v1.1.21 vs aiken.toml v1.1.23; first observed at 053ecd56 and still needs a dedicated fix).
 
 ## 2. Tokenomics (Authoritative Repo Spec: 400B ULTRA)
 - Max Supply: 400,000,000,000 ULTRA in a single deterministic linear bonding curve: price(n) = n / 400,000,000,000 USD-equivalent ($0 -> $1.00 at token 400B).
@@ -2123,10 +2124,12 @@ function OnboardingSurface({
               <strong className="text-zinc-200">WebAuthn / Passkeys</strong>) plus{' '}
               <strong className="text-zinc-200">TOTP 2FA</strong> to anchor your local session
               without seed phrases. On-chain <code className="text-zinc-300">Basic</code> pNFT
-              minting is unsigned CBOR on Preprod; future privacy-preserving DNA hash upgrades (
+              minting is unsigned CBOR on Preprod. A future{' '}
               <code className="text-zinc-300">Standard</code> /{' '}
-              <code className="text-zinc-300">Verified</code>) remain spec-only and never use admin
-              or steward keys.
+              <code className="text-zinc-300">Verified</code> path may use a privacy-preserving
+              DNA-marker hash (spec only, not live); zero-knowledge selective disclosure is
+              planned for Phase 3+ and is not built. These upgrades never use admin or steward
+              keys.
             </p>
           </>
         )}
@@ -2628,7 +2631,10 @@ function OnboardingSurface({
         <p className="text-[11px] leading-relaxed text-zinc-500">
           Note: Legacy Steward enum variants present in early Aiken source files carry zero admin
           or approval keys in the ownerless protocol model; consensus operates strictly via stake
-          and pool weight. Steward is intentionally omitted from this table.
+          and pool weight. Steward is intentionally omitted from this table. Once live, provenance only
+          comes from verifiable provenance commitments; reputation and ratings are derived views
+          over proven history, not standalone reviews. Zero-knowledge selective disclosure is
+          Phase 3+ and is not built — this table no longer claims a &quot;ZK provenance shard.&quot;
         </p>
 
         <div className="rounded border border-zinc-800 bg-zinc-950 p-4 space-y-2">

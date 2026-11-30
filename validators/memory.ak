@@ -16,7 +16,7 @@ use aiken/interval.{Finite}
 use cardano/assets.{AssetName, PolicyId, quantity_of}
 use cardano/address.{Address, VerificationKey}
 use cardano/transaction.{
-  InlineDatum, Input, Output, OutputReference, Transaction,
+  InlineDatum, Input, NoDatum, Output, OutputReference, Transaction,
 }
 use ultralife/prc37.{calculate_vitality, current_cycle}
 use ultralife/types.{
@@ -141,14 +141,19 @@ fn find_interpreter(
       // (quantity 1, asset name = pnft_id) counts. A self-made UTxO with a
       // PnftDatum but no pnft_policy token is ignored (forged interpreter).
       when input.output.datum is {
-        InlineDatum(data) -> {
-          expect datum: PnftDatum = data
-          if quantity_of(input.output.value, policy, datum.pnft_id) == 1 {
-            Some(InterpreterInfo { pnft: datum.pnft_id, owner: datum.owner })
+        InlineDatum(data) ->
+          if data is datum: PnftDatum {
+            if quantity_of(input.output.value, policy, datum.pnft_id) == 1 && list.has(
+              tx.extra_signatories,
+              datum.owner,
+            ) {
+              Some(InterpreterInfo { pnft: datum.pnft_id, owner: datum.owner })
+            } else {
+              None
+            }
           } else {
             None
           }
-        }
         _ -> None
       }
     },
@@ -369,6 +374,35 @@ test find_interpreter_rejects_forged_pnft_datum() {
   find_interpreter(m_tx(m_ref(m_fake_policy)), m_pnft_policy) == None
 }
 
+test memory_find_interpreter_skips_non_pnft_reference_input() {
+  // A non-PnftDatum reference input that would sort first must be skipped
+  // (soft-cast), not panic, so the authentic signed pNFT still matches.
+  let other =
+    Input {
+      output_reference: OutputReference {
+        transaction_id: #"b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
+        output_index: 0,
+      },
+      output: Output {
+        address: Address {
+          payment_credential: VerificationKey(m_owner),
+          stake_credential: None,
+        },
+        value: assets.from_lovelace(2000000),
+        datum: NoDatum,
+        reference_script: None,
+      },
+    }
+  let tx =
+    Transaction {
+      ..m_tx(m_ref(m_pnft_policy)),
+      reference_inputs: [other, m_ref(m_pnft_policy)],
+    }
+  find_interpreter(tx, m_pnft_policy) == Some(
+    InterpreterInfo { pnft: m_pnft_id, owner: m_owner },
+  )
+}
+
 test record_interpretation_authentic_pnft_ok() {
   memory.spend(
     m_config(),
@@ -389,8 +423,8 @@ test record_interpretation_forged_pnft_fails() fail {
   )
 }
 
-test record_interpretation_unsigned_fails() {
-  !memory.spend(
+test record_interpretation_unsigned_fails() fail {
+  memory.spend(
     m_config(),
     None,
     RecordInterpretation { substrate_ref: #"5b", content_hash: #"c4" },

@@ -40,7 +40,8 @@ use cardano/transaction.{
 use ultralife/provenance.{
   Anchor, AnchorDatum, AnchorMintRedeemer, AnchorRedeemer, AuthScheme,
   Blake2b256, BurnStream, ClaimDomain, CloseStream, Ed25519KeyHash, Ed25519Leaf,
-  Lineage, Migrate, OpenStream, ReservedHash, RotateAuth, ScriptVerifier, Work,
+  Lineage, Migrate, OpenStream, Reserved, ReservedHash, RotateAuth, ScriptVerifier,
+  Work,
   auth_ok, auth_scheme_ok, datum_version, datum_well_formed, delegate_ok,
   derive_stream_id, empty_root, hash_alg_supported, leaf_key_ok,
   storage_hint_ok,
@@ -86,6 +87,12 @@ validator provenance_anchor(pnft_policy: PolicyId) {
           }
         expect Some(lower) = validity_lower(tx)
         expect Some(new) = continuing_datum(tx, own_addr, own_hash, d.stream_id)
+        expect Some(pnft_owner) = pnft_owner_of(tx, pnft_policy, d.pnft_id)
+        // Ed25519KeyHash owner must still equal PnftDatum.owner (spec §4.4).
+        let owner_bound = when d.owner is {
+          Ed25519KeyHash(k) -> k == pnft_owner
+          _ -> True
+        }
         let expected =
           AnchorDatum {
             ..d,
@@ -101,10 +108,11 @@ validator provenance_anchor(pnft_policy: PolicyId) {
           }
         and {
           authorized,
-          // Stream stops if the attestor pNFT is burned.
-          pnft_present(tx, pnft_policy, d.pnft_id),
+          owner_bound,
+          lower >= d.anchored_at,
           no_stream_mint(tx, own_hash, d.stream_id),
           bytearray.length(root) == 32,
+          root != empty_root,
           leaf_count > 0,
           hash_alg_supported(hash_alg),
           storage_hint_ok(storage_hint),
@@ -113,28 +121,48 @@ validator provenance_anchor(pnft_policy: PolicyId) {
         }
       }
       RotateAuth { new_owner, new_delegate, new_leaf_signer } -> {
+        expect Some(lower) = validity_lower(tx)
         expect Some(new) = continuing_datum(tx, own_addr, own_hash, d.stream_id)
+        expect Some(pnft_owner) = pnft_owner_of(tx, pnft_policy, d.pnft_id)
+        // Current owner, or the recovered pNFT owner (recovery.ak key rotation).
+        let authorized =
+          auth_ok(tx, d.owner) || list.has(tx.extra_signatories, pnft_owner)
+        // Ed25519 stream owner stays bound to PnftDatum.owner; cannot sell the stream.
+        let new_owner_bound = when new_owner is {
+          Ed25519KeyHash(k) -> k == pnft_owner
+          ScriptVerifier(_) -> True
+          Reserved { .. } -> False
+        }
         and {
-          // Owner-only. The delegate can never rotate.
-          auth_ok(tx, d.owner),
+          authorized,
+          new_owner_bound,
           auth_scheme_ok(new_owner),
           delegate_ok(new_delegate),
           leaf_key_ok(new_leaf_signer),
           no_stream_mint(tx, own_hash, d.stream_id),
+          lower >= d.anchored_at,
+          // prev_anchor + anchored_at update so this UTxO is not orphaned in the chain.
+          // seq is left unchanged: clients verify leaves at `seq` against the
+          // leaf_signer of the UTxO that incremented seq (the Anchor, not this rotation).
           new == AnchorDatum {
             ..d,
             owner: new_owner,
             delegate: new_delegate,
             leaf_signer: new_leaf_signer,
+            prev_anchor: Some(own_ref),
+            anchored_at: lower,
           },
         }
       }
-      Migrate { successor } -> and {
-          auth_ok(tx, d.owner),
-          successor != own_hash,
-          quantity_of(tx.mint, own_hash, d.stream_id) == -1,
-          head_carried_to(tx.outputs, successor, d),
-        }
+      // v1: Migrate is fail-closed. Sending a head to Script(successor)
+      // does not execute successor, so a typo'd script hash would burn the
+      // state token and brick stream_id forever (seed cannot be re-spent).
+      // A v2 successor spec must require the successor script to run in the
+      // same tx (mint the successor state token or a Script(successor)
+      // withdrawal) plus a single clean output with reference_script == None.
+      Migrate { .. } -> {
+        fail @"Migrate is disabled in v1; wait for a successor specification"
+      }
       CloseStream -> and {
           auth_ok(tx, d.owner),
           quantity_of(tx.mint, own_hash, d.stream_id) == -1,
@@ -178,11 +206,11 @@ fn validate_open(
     head.prev_root == #"",
     head.prev_anchor == None,
     head.anchored_at == lower,
-    // Empty stream, or an initial batch.
+    // Empty stream, or an initial batch (never empty_root with a positive count).
     if head.leaf_count == 0 {
-      head.root == empty_root
+      head.root == empty_root && head.storage_hint == None
     } else {
-      True
+      head.root != empty_root
     },
     datum_well_formed(head),
   }
@@ -198,7 +226,7 @@ fn validity_lower(tx: Transaction) -> Option<Int> {
     Finite(lo) ->
       when tx.validity_range.upper_bound.bound_type is {
         Finite(hi) ->
-          if hi >= lo && hi - lo <= max_validity_ms {
+          if lo >= 0 && hi >= lo && hi - lo <= max_validity_ms {
             Some(lo)
           } else {
             None
@@ -221,14 +249,16 @@ fn pnft_owner_of(
     fn(input) {
       if quantity_of(input.output.value, pnft_policy, pnft_id) == 1 {
         when input.output.datum is {
-          InlineDatum(data) -> {
-            expect pd: PnftDatum = data
-            if pd.pnft_id == pnft_id {
-              Some(pd.owner)
+          InlineDatum(data) ->
+            if data is pd: PnftDatum {
+              if pd.pnft_id == pnft_id {
+                Some(pd.owner)
+              } else {
+                None
+              }
             } else {
               None
             }
-          }
           _ -> None
         }
       } else {
@@ -236,13 +266,6 @@ fn pnft_owner_of(
       }
     },
   )
-}
-
-fn pnft_present(tx: Transaction, pnft_policy: PolicyId, pnft_id: ByteArray) -> Bool {
-  when pnft_owner_of(tx, pnft_policy, pnft_id) is {
-    Some(_) -> True
-    None -> False
-  }
 }
 
 fn no_stream_mint(tx: Transaction, own_hash: PolicyId, stream_id: ByteArray) -> Bool {
@@ -311,10 +334,12 @@ fn head_carried_to(
     fn(o) {
       if o.address.payment_credential == Script(successor) {
         when o.datum is {
-          InlineDatum(data) -> {
-            expect carried: AnchorDatum = data
-            carried == d
-          }
+          InlineDatum(data) ->
+            if data is carried: AnchorDatum {
+              carried == d
+            } else {
+              False
+            }
           _ -> False
         }
       } else {
@@ -397,7 +422,9 @@ fn t_pnft_datum(level) -> PnftDatum {
   }
 }
 
-/// pNFT UTxO at the owner's wallet, as a reference input.
+/// Synthetic fixture: pNFT at VerificationKey(t_owner). Real non-transferable
+/// pNFTs sit at Script(pnft_policy). pnft_owner_of supports both; see
+/// open_stream_pnft_at_script_ok.
 fn t_pnft_ref(policy: PolicyId, level) -> Input {
   Input {
     output_reference: OutputReference {
@@ -407,6 +434,24 @@ fn t_pnft_ref(policy: PolicyId, level) -> Input {
     output: Output {
       address: Address {
         payment_credential: VerificationKey(t_owner),
+        stake_credential: None,
+      },
+      value: assets.add(assets.from_lovelace(2000000), policy, t_pnft_id, 1),
+      datum: InlineDatum(t_pnft_datum(level)),
+      reference_script: None,
+    },
+  }
+}
+
+fn t_pnft_ref_at_script(policy: PolicyId, level) -> Input {
+  Input {
+    output_reference: OutputReference {
+      transaction_id: #"c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+      output_index: 1,
+    },
+    output: Output {
+      address: Address {
+        payment_credential: Script(policy),
         stake_credential: None,
       },
       value: assets.add(assets.from_lovelace(2000000), policy, t_pnft_id, 1),
@@ -646,6 +691,19 @@ test open_stream_unbounded_validity_fails() fail {
   provenance_anchor.mint(t_pnft_policy, t_open_redeemer(), t_script, tx)
 }
 
+test open_stream_nonempty_count_with_empty_root_fails() fail {
+  let head = AnchorDatum { ..t_open_datum(), leaf_count: 2, root: empty_root }
+  let tx = t_open_tx(head, t_owner, t_pnft_ref(t_pnft_policy, Basic))
+  provenance_anchor.mint(t_pnft_policy, t_open_redeemer(), t_script, tx)
+}
+
+test open_stream_pnft_at_script_ok() {
+  let tx =
+    t_open_tx(t_open_datum(), t_owner, t_pnft_ref_at_script(t_pnft_policy, Basic))
+  provenance_anchor.mint(t_pnft_policy, t_open_redeemer(), t_script, tx)
+}
+
+
 // ---------- Anchor ----------
 
 test anchor_owner_basic_pnft_ok() {
@@ -712,14 +770,14 @@ test anchor_forged_head_without_token_fails() fail {
   t_spend(old, t_anchor_redeemer(), tx)
 }
 
-test anchor_forged_pnft_reference_fails() {
+test anchor_forged_pnft_reference_fails() fail {
   let old = t_old()
   let tx =
     Transaction {
       ..t_spend_tx(old, [t_head_output(t_anchored(old))], t_owner, assets.zero),
       reference_inputs: [t_pnft_ref(t_other, Basic)],
     }
-  !t_spend(old, t_anchor_redeemer(), tx)
+  t_spend(old, t_anchor_redeemer(), tx)
 }
 
 test anchor_broken_prev_root_fails() {
@@ -841,11 +899,40 @@ test anchor_wrong_anchored_at_fails() {
   !t_spend(old, t_anchor_redeemer(), tx)
 }
 
+test anchor_empty_root_fails() fail {
+  let old = t_old()
+  let r =
+    Anchor {
+      root: empty_root,
+      leaf_count: 5,
+      hash_alg: Blake2b256,
+      envelope_schema: 1,
+      storage_hint: None,
+    }
+  let out = AnchorDatum { ..t_anchored(old), root: empty_root }
+  let tx = t_spend_tx(old, [t_head_output(out)], t_owner, assets.zero)
+  t_spend(old, r, tx)
+}
+
+test anchor_regressing_timestamp_fails() fail {
+  let old = t_old()
+  let earlier = t_lower - 1
+  let out = AnchorDatum { ..t_anchored(old), anchored_at: earlier }
+  let tx =
+    Transaction {
+      ..t_spend_tx(old, [t_head_output(out)], t_owner, assets.zero),
+      validity_range: interval.between(earlier, earlier + 60000),
+    }
+  t_spend(old, t_anchor_redeemer(), tx)
+}
+
+
 // ---------- RotateAuth ----------
 
 fn t_rotate() -> AnchorRedeemer {
   RotateAuth {
-    new_owner: Ed25519KeyHash(t_new_owner),
+    // Ed25519 new owner must equal PnftDatum.owner (t_owner), not a third party.
+    new_owner: Ed25519KeyHash(t_owner),
     new_delegate: None,
     new_leaf_signer: Ed25519Leaf { pk_hash: t_other },
   }
@@ -854,9 +941,11 @@ fn t_rotate() -> AnchorRedeemer {
 fn t_rotated(old: AnchorDatum) -> AnchorDatum {
   AnchorDatum {
     ..old,
-    owner: Ed25519KeyHash(t_new_owner),
+    owner: Ed25519KeyHash(t_owner),
     delegate: None,
     leaf_signer: Ed25519Leaf { pk_hash: t_other },
+    prev_anchor: Some(t_head_ref()),
+    anchored_at: t_lower,
   }
 }
 
@@ -864,6 +953,43 @@ test rotate_auth_owner_ok() {
   let old = t_old()
   let tx = t_spend_tx(old, [t_head_output(t_rotated(old))], t_owner, assets.zero)
   t_spend(old, t_rotate(), tx)
+}
+
+test rotate_auth_updates_prev_anchor_and_checks_pnft_owner() {
+  let old = t_old()
+  let out = t_rotated(old)
+  let tx = t_spend_tx(old, [t_head_output(out)], t_owner, assets.zero)
+  and {
+    t_spend(old, t_rotate(), tx),
+    out.prev_anchor == Some(t_head_ref()),
+    out.owner == Ed25519KeyHash(t_owner),
+    // Cannot transfer the stream to an unrelated Ed25519 key.
+    !t_spend(
+      old,
+      RotateAuth {
+        new_owner: Ed25519KeyHash(t_new_owner),
+        new_delegate: None,
+        new_leaf_signer: Ed25519Leaf { pk_hash: t_other },
+      },
+      t_spend_tx(
+        old,
+        [
+          t_head_output(
+            AnchorDatum {
+              ..old,
+              owner: Ed25519KeyHash(t_new_owner),
+              delegate: None,
+              leaf_signer: Ed25519Leaf { pk_hash: t_other },
+              prev_anchor: Some(t_head_ref()),
+              anchored_at: t_lower,
+            },
+          ),
+        ],
+        t_owner,
+        assets.zero,
+      ),
+    ),
+  }
 }
 
 test rotate_auth_to_script_verifier_ok() {
@@ -874,7 +1000,13 @@ test rotate_auth_to_script_verifier_ok() {
       new_delegate: old.delegate,
       new_leaf_signer: old.leaf_signer,
     }
-  let out = AnchorDatum { ..old, owner: ScriptVerifier(t_successor) }
+  let out =
+    AnchorDatum {
+      ..old,
+      owner: ScriptVerifier(t_successor),
+      prev_anchor: Some(t_head_ref()),
+      anchored_at: t_lower,
+    }
   let tx = t_spend_tx(old, [t_head_output(out)], t_owner, assets.zero)
   t_spend(old, r, tx)
 }
@@ -928,7 +1060,7 @@ fn t_successor_output(d: AnchorDatum) -> Output {
   }
 }
 
-test migrate_owner_ok() {
+test migrate_disabled_in_v1_fails() fail {
   let old = t_old()
   let tx =
     t_spend_tx(
@@ -940,7 +1072,21 @@ test migrate_owner_ok() {
   t_spend(old, Migrate { successor: t_successor }, tx)
 }
 
-test migrate_by_delegate_fails() {
+test migrate_unauthenticated_successor_fails() fail {
+  // Even a well-formed successor output with an owner signature fails in v1
+  // (successor script is not executed; typo hashes would otherwise brick).
+  let old = t_old()
+  let tx =
+    t_spend_tx(
+      old,
+      [t_successor_output(old)],
+      t_owner,
+      assets.from_asset(t_script, old.stream_id, -1),
+    )
+  t_spend(old, Migrate { successor: t_successor }, tx)
+}
+
+test migrate_by_delegate_fails() fail {
   let old = t_old()
   let tx =
     t_spend_tx(
@@ -949,16 +1095,16 @@ test migrate_by_delegate_fails() {
       t_delegate,
       assets.from_asset(t_script, old.stream_id, -1),
     )
-  !t_spend(old, Migrate { successor: t_successor }, tx)
+  t_spend(old, Migrate { successor: t_successor }, tx)
 }
 
-test migrate_without_burn_fails() {
+test migrate_without_burn_fails() fail {
   let old = t_old()
   let tx = t_spend_tx(old, [t_successor_output(old)], t_owner, assets.zero)
-  !t_spend(old, Migrate { successor: t_successor }, tx)
+  t_spend(old, Migrate { successor: t_successor }, tx)
 }
 
-test migrate_altered_head_fails() {
+test migrate_altered_head_fails() fail {
   let old = t_old()
   let altered = AnchorDatum { ..old, root: t_root2 }
   let tx =
@@ -968,10 +1114,10 @@ test migrate_altered_head_fails() {
       t_owner,
       assets.from_asset(t_script, old.stream_id, -1),
     )
-  !t_spend(old, Migrate { successor: t_successor }, tx)
+  t_spend(old, Migrate { successor: t_successor }, tx)
 }
 
-test migrate_to_self_fails() {
+test migrate_to_self_fails() fail {
   let old = t_old()
   let tx =
     t_spend_tx(
@@ -980,7 +1126,18 @@ test migrate_to_self_fails() {
       t_owner,
       assets.from_asset(t_script, old.stream_id, -1),
     )
-  !t_spend(old, Migrate { successor: t_script }, tx)
+  t_spend(old, Migrate { successor: t_script }, tx)
+}
+
+test head_carried_to_accepts_clean_successor() {
+  let d = t_old()
+  head_carried_to([t_successor_output(d)], t_successor, d)
+}
+
+test head_carried_to_skips_non_anchor_datum() {
+  let d = t_old()
+  let dirty = Output { ..t_successor_output(d), datum: NoDatum }
+  !head_carried_to([dirty], t_successor, d)
 }
 
 // ---------- CloseStream / BurnStream ----------
