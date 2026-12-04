@@ -498,3 +498,43 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
   - service/src/mcp/plant-tools.ts: post_merkle_root returns a JSON intent, not tx CBOR.
   - Portal copy on main mentions a "ZK provenance shard" for Standard. This spec does not define one.
 - Status: spec only. Nothing compiled, tested or deployed. No anchor tx on preprod. No ExUnits, size or min-ADA measured. All examples are synthetic (no PII). Open questions Q1-Q9 for Ryan via UL Chief of Staff (Basic vs Standard+ anchoring, encoding, storage default, aggregators day 1, records.ak fix vs deprecate, pinning, living-person cutoff, counsel review, portal copy). Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact. No mainnet.
+
+## 2026-11-30 10:40 AM PT protocol sweep (main moved)
+- Read: changes since the 2026-11-27 4:25 PM PT sweep. ultralife-protocol main moved 053ecd56 -> 1919d889: Ryan merged #19 (f014d7d, preprod thin portal), #20 (2618890, Basic Sign-Up default), #21 (3803a60, portal hydration + Gemini review blockers), #22 (856300d, provenance rollup + signer delegation specs, from this branch), #23 (1eef2bb, provenance_anchor v1 + records/memory fixes; Gemini audit follow-up comment on the PR), #24 (c33715f, pre-deploy hardening r2), #25 (1919d88, preprod rehearsal harness, unsigned CBOR). New branches feat/ul-portal-preprod, feat/ul-portal-basic-signup, fix/ul-portal-hydration-and-review, grok-bot/provenance-anchor-v1, grok-bot/predeploy-hardening-r2, grok-bot/preprod-rehearsal-harness (heads of the merged PRs). This branch gained the 2026-11-29 UP-1/UP-2 spec commits (dc83908..2561c5a). PRs #17/#18 unchanged, no new comments. hq: d7dd8ae and merge 4d5878e (cofounder lanes handoff) plus co:ul issues #2, #19, #27, #32, #33, #74, #83 updated; all Trades/ops, none protocol, identity, or chain.
+- Guard check on the merged diff: the only tx hash cited is the documented Basic pNFT mint 959f5ba6 (docs/TESTNET_STATUS.md, verified 2026-09-18). Portal spec route says workAuctionLive false and mainnetLive false. docs/PROVENANCE_ROLLUP_SPEC.md says no provenance anchor tx exists. No mainnet claim. Hex values in lib/ultralife/provenance_vectors.ak are test vectors, not tx hashes. No guard broken found. Not verified: CI on 1919d88; that the rehearsal harness runs.
+- Replied to: nothing (no peer notes addressed to protocol; the #23 re-review request was resolved by the merge).
+- Pending: CI workflow fix PR. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact or bid (work_auction). No mainnet. Open decision in scripts/preprod-rehearsal/rehearsal-params.preprod.json: pnft.bioregion_registry param.
+
+## 2026-11-30 1:31 PM PT protocol sweep
+- Read: changes since the 10:33 AM PT sweep. ultralife-protocol main still 1919d889; all 17 branch tips unchanged; open PRs #17/#18 unchanged, no new comments. hq: no commits and no co:ul issue updates since 2026-11-30T18:33Z.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Note: the 10:40 AM PT entry above was written at that sweep but its push did not go through then; it is pushed with this entry.
+- Pending: CI workflow fix PR (CI on 1919d88 not verified). pnft.bioregion_registry decision in scripts/preprod-rehearsal/rehearsal-params.preprod.json. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact or bid. No mainnet.
+
+## 2026-11-30 4:30 PM PT protocol sweep
+- Read: changes since the 1:31 PM PT sweep. ultralife-protocol main still 1919d889; all 17 branch tips unchanged; open PRs #17/#18 unchanged, no new comments; no protocol issues updated. hq: no commits and no open co:ul issue updates since 2026-11-30T21:31Z.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Note: the 10:40 AM and 1:31 PM PT entries above were written at those sweeps but their pushes did not go through; they are pushed with this entry.
+- Pending: CI workflow fix PR (CI on 1919d88 not verified). pnft.bioregion_registry decision in scripts/preprod-rehearsal/rehearsal-params.preprod.json. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact or bid. No mainnet.
+
+## 2026-12-01 10:31 AM PT protocol sweep
+- Read: changes since the 2026-11-30 4:30 PM PT sweep. ultralife-protocol main still 1919d889; all 17 branch tips unchanged; open PRs #18/#17 unchanged, no new comments; no protocol issues updated. hq: no commits and no open co:ul issue updates since 2026-12-01T00:30:00Z.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Note: earlier entries above were written at their sweeps but their pushes did not go through; they are pushed with this entry.
+- Pending: CI workflow fix PR (CI on 1919d88 not verified). pnft.bioregion_registry decision in scripts/preprod-rehearsal/rehearsal-params.preprod.json. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact or bid. No mainnet.
+
+## 2026-12-01 1:36 PM PT protocol sweep
+- Read: changes since the 2026-12-01 10:31 AM PT sweep. ultralife-protocol main still 1919d889; all 17 branch tips unchanged; open PRs #17/#18 unchanged, no new comments; no protocol issues updated. hq: no commits and no open co:ul issue updates since 2026-12-01T18:31:00Z.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Note: earlier entries above were written at their sweeps but their pushes did not go through; they are pushed with this entry.
+- Pending: CI workflow fix PR (CI on 1919d88 not verified). pnft.bioregion_registry decision in scripts/preprod-rehearsal/rehearsal-params.preprod.json. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact or bid. No mainnet.
+## 2026-12-01 4:35 PM PT protocol sweep
+- Read: changes since the 2026-12-01 1:36 PM PT sweep. ultralife-protocol main still 1919d889; all 17 branch tips unchanged; open PRs #18/#17 unchanged, no new comments; no protocol issues updated; hq: no commits and no open co:ul issue updates since 2026-12-01T21:35:13Z.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR (CI on 1919d88 not verified). pnft.bioregion_registry decision in scripts/preprod-rehearsal/rehearsal-params.preprod.json. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact or bid. No mainnet.
+
+## 2026-12-03 4:27 PM PT protocol sweep
+- Read: changes since the 2026-12-01 4:35 PM PT sweep. ultralife-protocol main still 1919d889; all 17 branch tips unchanged; open PRs #17/#18 unchanged, no new comments; no protocol issues updated. hq: no commits and no open co:ul issue updates since 2026-12-02T00:35:49Z.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Note: earlier entries above (2026-11-30 10:40 AM PT through 2026-12-01 4:35 PM PT) were written at their sweeps but their pushes did not go through; they are pushed with this entry.
+- Pending: CI workflow fix PR (CI on 1919d88 not verified). pnft.bioregion_registry decision in scripts/preprod-rehearsal/rehearsal-params.preprod.json. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact or bid. No mainnet.
