@@ -8,15 +8,19 @@
 import {
   Lucid,
   Data,
-  fromText,
-  toHex,
-  fromHex,
-  UTxO,
-  TxComplete,
   Constr,
-  Address,
-} from 'lucid-cardano';
-import { createLucidCardanoProvider } from '../chain/lucid-providers.js';
+  fromHex,
+  fromText,
+  getAddressDetails,
+} from '@lucid-evolution/lucid';
+import type {
+  LucidEvolution,
+  ProtocolParameters,
+  UTxO,
+} from '@lucid-evolution/lucid';
+import { asUnsignedTx, type UnsignedBuildResult } from './unsigned-tx.js';
+import { createEvolutionProvider } from '../chain/lucid-providers.js';
+import { withReferenceScripts } from '../chain/reference-scripts.js';
 import type {
   UltraLifeConfig,
   PnftDatum,
@@ -173,7 +177,7 @@ const CollectiveDatumSchema = Data.Object({
 // =============================================================================
 
 export class UltraLifeTxBuilder {
-  private lucid: Lucid | null = null;
+  private lucid: LucidEvolution | null = null;
   private config: UltraLifeConfig;
   private indexer: UltraLifeIndexer;
 
@@ -182,12 +186,33 @@ export class UltraLifeTxBuilder {
     this.indexer = indexer;
   }
 
-  async initialize(): Promise<void> {
-    this.lucid = await Lucid.new(
-      createLucidCardanoProvider(this.config.network, this.config.blockfrostApiKey),
-      this.config.network === 'mainnet' ? 'Mainnet' : 'Preprod'
+  /**
+   * @param presetProtocolParameters Optional protocol parameters (e.g. cached, or
+   * for offline tests). When omitted, they are fetched from the selected
+   * chain provider (Koios by default).
+   */
+  async initialize(presetProtocolParameters?: ProtocolParameters): Promise<void> {
+    this.lucid = await Lucid(
+      createEvolutionProvider(this.config.network, this.config.blockfrostApiKey),
+      this.config.network === 'mainnet' ? 'Mainnet'
+        : this.config.network === 'preview' ? 'Preview'
+        : 'Preprod',
+      presetProtocolParameters ? { presetProtocolParameters } : undefined
     );
     console.log('Transaction builder initialized');
+  }
+
+  /**
+   * Select the payer as a READ-ONLY wallet (address + its on-chain UTxOs), the
+   * same pattern as ComposableTxBuilder.selectPayer. Lucid-Evolution's
+   * `complete()` needs a wallet for coin selection and change; this supplies
+   * one WITHOUT a signing key. The result is an UNSIGNED tx that the payer
+   * signs later in their own wallet. The builder never holds a private key.
+   */
+  async selectPayer(address: string): Promise<void> {
+    if (!this.lucid) throw new Error('Builder not initialized');
+    const utxos = await this.lucid.utxosAt(address);
+    this.lucid.selectWallet.fromAddress(address, utxos);
   }
 
   // ===========================================================================
@@ -204,7 +229,7 @@ export class UltraLifeTxBuilder {
     dnaHash?: string;
     verificationProof?: string;
     level?: string;
-  }): Promise<{ tx: TxComplete; summary: TxSummary }> {
+  }): Promise<UnsignedBuildResult> {
     if (!this.lucid) throw new Error('Builder not initialized');
 
     if (params.dnaHash || params.verificationProof || (params.level && params.level !== 'Basic')) {
@@ -265,16 +290,16 @@ export class UltraLifeTxBuilder {
         redeemer
       )
       .readFrom([refScript])
-      .payToAddressWithData(
+      .pay.ToAddressWithData(
         params.userAddress,
-        { inline: datum },
+        { kind: 'inline', value: datum },
         { [policyId + assetName]: 1n }
       )
       .addSignerKey(owner)
       .complete();
 
     return {
-      tx,
+      tx: asUnsignedTx(tx),
       summary: {
         action: 'Mint pNFT',
         description: `Mint Basic pNFT (wallet signature only, not DNA-verified). Unsigned. User wallet must sign.`,
@@ -296,7 +321,7 @@ export class UltraLifeTxBuilder {
     pnftId: string;
     newLevel: 'Verified' | 'Steward';
     proof: string;
-  }): Promise<{ tx: TxComplete; summary: TxSummary }> {
+  }): Promise<UnsignedBuildResult> {
     if (!this.lucid) throw new Error('Builder not initialized');
 
     // Get current pNFT datum
@@ -336,15 +361,15 @@ export class UltraLifeTxBuilder {
       .newTx()
       .collectFrom([pnftUtxo], redeemer)
       .readFrom([refScript])
-      .payToContract(
+      .pay.ToContract(
         this.config.contracts.pnft_spend,
-        { inline: newDatum },
+        { kind: 'inline', value: newDatum },
         pnftUtxo.assets
       )
       .complete();
 
     return {
-      tx,
+      tx: asUnsignedTx(tx),
       summary: {
         action: 'Upgrade pNFT',
         description: `Upgrade verification level to ${params.newLevel}`,
@@ -370,7 +395,7 @@ export class UltraLifeTxBuilder {
     terms: Terms;
     expectedCompounds: CompoundFlow[];
     evidence: string[];
-  }): Promise<{ tx: TxComplete; summary: TxSummary }> {
+  }): Promise<UnsignedBuildResult> {
     if (!this.lucid) throw new Error('Builder not initialized');
 
     // Verify offerer has valid pNFT
@@ -402,15 +427,15 @@ export class UltraLifeTxBuilder {
     const tx = await this.lucid
       .newTx()
       .readFrom([refScript])
-      .payToContract(
+      .pay.ToContract(
         this.config.contracts.marketplace,
-        { inline: datum },
+        { kind: 'inline', value: datum },
         { lovelace: 2_000_000n } // Min UTxO
       )
       .complete();
 
     return {
-      tx,
+      tx: asUnsignedTx(tx),
       summary: {
         action: 'Create Offering',
         description: `List ${params.what.type} offering in marketplace`,
@@ -429,7 +454,7 @@ export class UltraLifeTxBuilder {
     payment: bigint;
     completeBy: number;
     verification: VerificationMethod;
-  }): Promise<{ tx: TxComplete; summary: TxSummary }> {
+  }): Promise<UnsignedBuildResult> {
     if (!this.lucid) throw new Error('Builder not initialized');
 
     // Get offering
@@ -477,15 +502,15 @@ export class UltraLifeTxBuilder {
       .newTx()
       .readFrom(refScripts)
       // Lock payment in escrow
-      .payToContract(
+      .pay.ToContract(
         this.config.contracts.work_auction,
-        { inline: agreementDatum },
+        { kind: 'inline', value: agreementDatum },
         { [this.config.contracts.token_policy]: params.payment, lovelace: 2_000_000n }
       )
       .complete();
 
     return {
-      tx,
+      tx: asUnsignedTx(tx),
       summary: {
         action: 'Accept Offering',
         description: `Accept offering and create agreement`,
@@ -511,7 +536,7 @@ export class UltraLifeTxBuilder {
     name: string;
     bioregion: string;
     governanceRules: string; // IPFS hash
-  }): Promise<{ tx: TxComplete; summary: TxSummary }> {
+  }): Promise<UnsignedBuildResult> {
     if (!this.lucid) throw new Error('Builder not initialized');
 
     // Verify founder has valid pNFT
@@ -540,15 +565,15 @@ export class UltraLifeTxBuilder {
     const tx = await this.lucid
       .newTx()
       .readFrom([refScript])
-      .payToContract(
+      .pay.ToContract(
         this.config.contracts.collective,
-        { inline: datum },
+        { kind: 'inline', value: datum },
         { lovelace: 2_000_000n }
       )
       .complete();
 
     return {
-      tx,
+      tx: asUnsignedTx(tx),
       summary: {
         action: 'Create Collective',
         description: `Create collective "${params.name}" in bioregion`,
@@ -566,7 +591,7 @@ export class UltraLifeTxBuilder {
     collectiveId: string;
     newMemberPnft: string;
     approverPnft: string; // Existing member who approves
-  }): Promise<{ tx: TxComplete; summary: TxSummary }> {
+  }): Promise<UnsignedBuildResult> {
     if (!this.lucid) throw new Error('Builder not initialized');
 
     const collective = await this.indexer.getCollective(params.collectiveId);
@@ -603,15 +628,15 @@ export class UltraLifeTxBuilder {
       .newTx()
       .collectFrom([collectiveUtxo], redeemer)
       .readFrom([refScript])
-      .payToContract(
+      .pay.ToContract(
         this.config.contracts.collective,
-        { inline: newDatum },
+        { kind: 'inline', value: newDatum },
         collectiveUtxo.assets
       )
       .complete();
 
     return {
-      tx,
+      tx: asUnsignedTx(tx),
       summary: {
         action: 'Add Collective Member',
         description: `Add new member to collective`,
@@ -637,7 +662,7 @@ export class UltraLifeTxBuilder {
     amount: bigint;
     purpose: string;
     compoundFlows?: CompoundFlow[];
-  }): Promise<{ tx: TxComplete; summary: TxSummary }> {
+  }): Promise<UnsignedBuildResult> {
     if (!this.lucid) throw new Error('Builder not initialized');
 
     // Verify both pNFTs exist
@@ -673,20 +698,20 @@ export class UltraLifeTxBuilder {
       .newTx()
       .readFrom(refScripts)
       // Transfer tokens
-      .payToAddress(
+      .pay.ToAddress(
         params.recipientAddress,
         { [this.config.contracts.token_policy]: params.amount }
       )
       // Create transaction record
-      .payToContract(
+      .pay.ToContract(
         this.config.contracts.records,
-        { inline: recordDatum },
+        { kind: 'inline', value: recordDatum },
         { lovelace: 2_000_000n }
       )
       .complete();
 
     return {
-      tx,
+      tx: asUnsignedTx(tx),
       summary: {
         action: 'Transfer Tokens',
         description: `Transfer ${params.amount} tokens: ${params.purpose}`,
@@ -705,7 +730,7 @@ export class UltraLifeTxBuilder {
   async buildPurchaseFromPool(params: {
     buyerAddress: string;
     adaAmount: bigint; // in lovelace
-  }): Promise<{ tx: TxComplete; summary: TxSummary }> {
+  }): Promise<UnsignedBuildResult> {
     if (!this.lucid) throw new Error('Builder not initialized');
 
     // Testnet rate: 1 ADA = 100 tokens (1 lovelace = 0.0001 tokens)
@@ -714,19 +739,19 @@ export class UltraLifeTxBuilder {
     const tx = await this.lucid
       .newTx()
       // Send ADA to treasury
-      .payToAddress(
+      .pay.ToAddress(
         this.config.contracts.treasury,
         { lovelace: params.adaAmount }
       )
       // Receive tokens (this would be handled by a pool contract in production)
-      .payToAddress(
+      .pay.ToAddress(
         params.buyerAddress,
         { [this.config.contracts.token_policy]: tokenAmount }
       )
       .complete();
 
     return {
-      tx,
+      tx: asUnsignedTx(tx),
       summary: {
         action: 'Purchase Tokens',
         description: `Purchase tokens from development pool`,
@@ -752,7 +777,7 @@ export class UltraLifeTxBuilder {
     rollover?: boolean;
     maxBalance?: bigint;
     initialFunding?: bigint;
-  }): Promise<{ tx: TxComplete; summary: TxSummary }> {
+  }): Promise<UnsignedBuildResult> {
     if (!this.lucid) throw new Error('Builder not initialized');
 
     // Verify owner has valid pNFT
@@ -809,18 +834,18 @@ export class UltraLifeTxBuilder {
 
     // Add initial funding if provided
     if (initialFunding > 0n) {
-      txBuilder.payToContract(
+      txBuilder.pay.ToContract(
         this.config.contracts.spending_bucket,
-        { inline: datum },
+        { kind: 'inline', value: datum },
         { 
           [this.config.contracts.token_policy]: initialFunding,
           lovelace: 2_000_000n 
         }
       );
     } else {
-      txBuilder.payToContract(
+      txBuilder.pay.ToContract(
         this.config.contracts.spending_bucket,
-        { inline: datum },
+        { kind: 'inline', value: datum },
         { lovelace: 2_000_000n }
       );
     }
@@ -828,7 +853,7 @@ export class UltraLifeTxBuilder {
     const tx = await txBuilder.complete();
 
     return {
-      tx,
+      tx: asUnsignedTx(tx),
       summary: {
         action: 'Create Spending Bucket',
         description: `Create "${params.name}" bucket (${params.template})`,
@@ -848,7 +873,7 @@ export class UltraLifeTxBuilder {
     pnftId: string;
     bucketId: string;
     amount: bigint;
-  }): Promise<{ tx: TxComplete; summary: TxSummary }> {
+  }): Promise<UnsignedBuildResult> {
     if (!this.lucid) throw new Error('Builder not initialized');
 
     const refScript = await this.getRefScriptUtxo('spending_bucket');
@@ -861,9 +886,9 @@ export class UltraLifeTxBuilder {
       .newTx()
       .collectFrom([bucketUtxo], redeemer)
       .readFrom([refScript])
-      .payToContract(
+      .pay.ToContract(
         this.config.contracts.spending_bucket,
-        { inline: bucketUtxo.datum! },
+        { kind: 'inline', value: bucketUtxo.datum! },
         { 
           ...bucketUtxo.assets,
           [this.config.contracts.token_policy]: 
@@ -873,7 +898,7 @@ export class UltraLifeTxBuilder {
       .complete();
 
     return {
-      tx,
+      tx: asUnsignedTx(tx),
       summary: {
         action: 'Fund Bucket',
         description: `Add ${params.amount} ULTRA to bucket`,
@@ -893,7 +918,7 @@ export class UltraLifeTxBuilder {
     recipientAddress: string;
     amount: bigint;
     purpose?: string;
-  }): Promise<{ tx: TxComplete; summary: TxSummary }> {
+  }): Promise<UnsignedBuildResult> {
     if (!this.lucid) throw new Error('Builder not initialized');
 
     const refScript = await this.getRefScriptUtxo('spending_bucket');
@@ -913,9 +938,9 @@ export class UltraLifeTxBuilder {
       .collectFrom([bucketUtxo], redeemer)
       .readFrom([refScript])
       // Updated bucket state
-      .payToContract(
+      .pay.ToContract(
         this.config.contracts.spending_bucket,
-        { inline: bucketUtxo.datum! }, // Would update balance
+        { kind: 'inline', value: bucketUtxo.datum! }, // Would update balance
         { 
           ...bucketUtxo.assets,
           [this.config.contracts.token_policy]: 
@@ -923,14 +948,14 @@ export class UltraLifeTxBuilder {
         }
       )
       // Payment to recipient
-      .payToAddress(
+      .pay.ToAddress(
         params.recipientAddress,
         { [this.config.contracts.token_policy]: params.amount }
       )
       .complete();
 
     return {
-      tx,
+      tx: asUnsignedTx(tx),
       summary: {
         action: 'Spend from Bucket',
         description: `Pay ${params.amount} ULTRA to ${params.recipientPnft}`,
@@ -950,7 +975,7 @@ export class UltraLifeTxBuilder {
     fromBucket: string;
     toBucket: string;
     amount: bigint;
-  }): Promise<{ tx: TxComplete; summary: TxSummary }> {
+  }): Promise<UnsignedBuildResult> {
     if (!this.lucid) throw new Error('Builder not initialized');
 
     const refScript = await this.getRefScriptUtxo('spending_bucket');
@@ -967,15 +992,15 @@ export class UltraLifeTxBuilder {
       .newTx()
       .collectFrom([bucketUtxo], redeemer)
       .readFrom([refScript])
-      .payToContract(
+      .pay.ToContract(
         this.config.contracts.spending_bucket,
-        { inline: bucketUtxo.datum! }, // Would update bucket balances
+        { kind: 'inline', value: bucketUtxo.datum! }, // Would update bucket balances
         bucketUtxo.assets
       )
       .complete();
 
     return {
-      tx,
+      tx: asUnsignedTx(tx),
       summary: {
         action: 'Transfer Between Buckets',
         description: `Move ${params.amount} ULTRA from ${params.fromBucket} to ${params.toBucket}`,
@@ -1118,9 +1143,14 @@ export class UltraLifeTxBuilder {
   }
 
   private addressToKeyHash(address: string): string {
-    // Extract payment key hash from address
-    // This is simplified - production would use proper address parsing
-    return address.slice(2, 58);
+    // Payment credential (28-byte key hash) of a Shelley address, hex encoded.
+    // Replaces a bech32 substring slice that returned non-hex text.
+    const details = getAddressDetails(address);
+    const cred = details.paymentCredential;
+    if (!cred || cred.type !== 'Key') {
+      throw new Error('Expected a Shelley address with a payment key credential');
+    }
+    return cred.hash;
   }
 
   private async generateTreasuryAddress(collectiveId: string): Promise<string> {
@@ -1141,8 +1171,11 @@ export class UltraLifeTxBuilder {
     if (utxos.length === 0) {
       throw new Error(`Reference script not found: ${scriptName}`);
     }
-    
-    return utxos[0];
+
+    // Lucid-Evolution's Koios utxosByOutRef (via /tx_info) drops reference-script
+    // bytes; recover them from /utxo_info so readFrom registers the V3 script.
+    const [withRef] = await withReferenceScripts([utxos[0]]);
+    return withRef;
   }
 
   private async findPnftUtxo(pnftId: string): Promise<UTxO | null> {
@@ -1225,6 +1258,8 @@ export class UltraLifeTxBuilder {
 // =============================================================================
 // TYPES
 // =============================================================================
+
+export type { UnsignedTx, UnsignedBuildResult } from './unsigned-tx.js';
 
 export interface TxSummary {
   action: string;

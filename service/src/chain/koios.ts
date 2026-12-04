@@ -143,6 +143,19 @@ export class KoiosRest {
     });
   }
 
+  /**
+   * Extended info for specific output references (Koios /utxo_info). Unlike
+   * /tx_info, this includes the reference-script bytes, so PlutusV3 reference
+   * scripts can be recovered for out-ref lookups.
+   */
+  async utxoInfo(outRefs: Array<{ txHash: string; outputIndex: number }>): Promise<KoiosUtxo[]> {
+    if (outRefs.length === 0) return [];
+    return this.post<KoiosUtxo[]>('utxo_info', {
+      _utxo_refs: outRefs.map((o) => `${o.txHash}#${o.outputIndex}`),
+      _extended: true,
+    });
+  }
+
   /** Unspent outputs holding a unit, with the holding address (Koios asset_utxos). */
   async assetUtxos(policyId: string, assetNameHex: string): Promise<KoiosUtxo[]> {
     return this.post<KoiosUtxo[]>('asset_utxos', {
