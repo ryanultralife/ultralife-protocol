@@ -1005,7 +1005,7 @@ export class UltraLifeMcpServer {
       tx_hash: result.txHash,
       summary: result.summary,
       savings_estimate: `~${(actions.length - 1) * 0.17} ADA saved vs separate transactions`,
-      unsigned_tx: result.tx.toString(),
+      unsigned_tx: result.tx.toCBOR(), // Lucid-Evolution TxSignBuilder has no toString()
       next_step: 'Sign the transaction with your wallet to execute all actions atomically',
     };
   }

@@ -12,8 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Constr, Data } from 'lucid-cardano';
-import type { Lucid, UTxO } from 'lucid-cardano';
+import { Constr, Data } from '@lucid-evolution/lucid';
+import type { LucidEvolution, UTxO } from '@lucid-evolution/lucid';
 import type { UltraLifeConfig } from '../types/index.js';
 import type { UltraLifeIndexer } from '../indexer/index.js';
 import { chainProviderReady } from '../chain/config.js';
@@ -27,7 +27,7 @@ export type WorkAuctionAction =
   | 'release_payment';
 
 export interface WorkAuctionCtx {
-  lucid: Lucid | null;
+  lucid: LucidEvolution | null;
   config: UltraLifeConfig;
   indexer: UltraLifeIndexer;
   getRefScriptUtxo: (name: string) => Promise<UTxO>;
@@ -383,12 +383,13 @@ function outRefFromArgs(
 
 async function completeUnsigned(
   ctx: WorkAuctionCtx,
-  build: (lucid: Lucid) => Promise<{ toString: () => string }>
+  build: (lucid: LucidEvolution) => Promise<{ toCBOR: () => string }>
 ): Promise<{ cbor?: string; error?: string }> {
   if (!ctx.lucid) return { error: 'Lucid not initialized' };
   try {
     const tx = await build(ctx.lucid);
-    const cbor = tx.toString();
+    // Lucid-Evolution TxSignBuilder has no toString(); toCBOR() is the unsigned CBOR hex.
+    const cbor = tx.toCBOR();
     if (!cbor || cbor.length < 16) {
       return { error: 'Lucid produced empty CBOR — not treating as a real unsigned tx' };
     }
@@ -554,7 +555,7 @@ async function buildPostJob(
       tx = tx.collectFrom([factory], rdmr);
     }
     return tx
-      .payToContract(scriptAddr, { inline }, { lovelace: 2_000_000n })
+      .pay.ToContract(scriptAddr, { kind: 'inline', value: inline }, { lovelace: 2_000_000n })
       .complete();
   });
 
@@ -647,7 +648,7 @@ async function buildBid(
     }
     if (factory) tx = tx.collectFrom([factory], rdmr);
     return tx
-      .payToContract(scriptAddr, { inline }, { lovelace: 2_000_000n })
+      .pay.ToContract(scriptAddr, { kind: 'inline', value: inline }, { lovelace: 2_000_000n })
       .complete();
   });
 
@@ -749,9 +750,9 @@ async function buildAcceptBid(
       .newTx()
       .readFrom([ref!])
       .collectFrom([requestUtxo], rdmr)
-      .payToContract(
+      .pay.ToContract(
         scriptAddr,
-        { inline },
+        { kind: 'inline', value: inline },
         { [unit]: BigInt(amount), lovelace: 2_000_000n }
       );
     if (bidRef?.txHash) {
@@ -840,7 +841,7 @@ async function buildComplete(
       .newTx()
       .readFrom([ref!])
       .collectFrom([escrowUtxo], rdmr)
-      .payToContract(scriptAddr, { inline }, escrowUtxo.assets)
+      .pay.ToContract(scriptAddr, { kind: 'inline', value: inline }, escrowUtxo.assets)
       .complete();
   });
 
@@ -927,7 +928,7 @@ async function buildSubmitWork(
       .newTx()
       .readFrom([ref!])
       .collectFrom([escrowUtxo], rdmr)
-      .payToContract(scriptAddr, { inline }, escrowUtxo.assets)
+      .pay.ToContract(scriptAddr, { kind: 'inline', value: inline }, escrowUtxo.assets)
       .complete();
   });
 
@@ -1024,9 +1025,9 @@ async function buildReleasePayment(
       .newTx()
       .readFrom([ref!])
       .collectFrom([escrowUtxo], rdmr)
-      .payToAddress(workerAddress, { [unit]: workerPayment });
+      .pay.ToAddress(workerAddress, { [unit]: workerPayment });
     if (treasury && fee > 0n) {
-      tx = tx.payToAddress(treasury, { [unit]: fee });
+      tx = tx.pay.ToAddress(treasury, { [unit]: fee });
     }
     return tx.complete();
   });

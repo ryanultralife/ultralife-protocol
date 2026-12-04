@@ -4,8 +4,9 @@
  * Creates initial bioregions, development pool, and test data for SPO testing.
  */
 
-import { Lucid, Data, fromText, Constr } from 'lucid-cardano';
-import { createLucidCardanoProvider } from '../chain/lucid-providers.js';
+import { Lucid, Data, fromText, Constr } from '@lucid-evolution/lucid';
+import type { LucidEvolution } from '@lucid-evolution/lucid';
+import { createEvolutionProvider } from '../chain/lucid-providers.js';
 import { chainProviderReady } from '../chain/config.js';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -120,7 +121,7 @@ const INITIAL_BIOREGIONS = [
 // =============================================================================
 
 async function createBioregion(
-  lucid: Lucid,
+  lucid: LucidEvolution,
   bioregion: typeof INITIAL_BIOREGIONS[0]
 ): Promise<string> {
   console.log(`Creating bioregion: ${bioregion.name}`);
@@ -156,14 +157,14 @@ async function createBioregion(
 
   const tx = await lucid
     .newTx()
-    .payToContract(
+    .pay.ToContract(
       deployment.contracts?.bioregion || 'addr_test1TODO',
-      { inline: datum },
+      { kind: 'inline', value: datum },
       { lovelace: 2_000_000n }
     )
     .complete();
 
-  const signed = await tx.sign().complete();
+  const signed = await tx.sign.withWallet().complete();
   const txHash = await signed.submit();
   
   console.log(`  TX: ${txHash}`);
@@ -172,7 +173,7 @@ async function createBioregion(
   return txHash;
 }
 
-async function createDevelopmentPool(lucid: Lucid): Promise<string> {
+async function createDevelopmentPool(lucid: LucidEvolution): Promise<string> {
   console.log('\nCreating development pool...');
   
   // Mint initial token supply to treasury
@@ -180,13 +181,13 @@ async function createDevelopmentPool(lucid: Lucid): Promise<string> {
   
   const tx = await lucid
     .newTx()
-    .payToAddress(
+    .pay.ToAddress(
       deployment.contracts?.treasury || 'addr_test1TODO',
       { lovelace: 100_000_000n } // 100 ADA for pool
     )
     .complete();
 
-  const signed = await tx.sign().complete();
+  const signed = await tx.sign.withWallet().complete();
   const txHash = await signed.submit();
   
   console.log(`  TX: ${txHash}`);
@@ -195,7 +196,7 @@ async function createDevelopmentPool(lucid: Lucid): Promise<string> {
   return txHash;
 }
 
-async function createTestOfferings(lucid: Lucid): Promise<void> {
+async function createTestOfferings(lucid: LucidEvolution): Promise<void> {
   console.log('\nCreating sample offerings...');
   
   const offerings = [
@@ -224,7 +225,7 @@ async function createTestOfferings(lucid: Lucid): Promise<void> {
   console.log('  (Skipping - requires deployed contracts)');
 }
 
-async function createTestNeeds(lucid: Lucid): Promise<void> {
+async function createTestNeeds(lucid: LucidEvolution): Promise<void> {
   console.log('\nCreating sample needs...');
 
   const needs = [
@@ -283,7 +284,7 @@ const REGISTRY_CATEGORIES = [
   { code: 'ACCESS.TOOL', name: 'Tool/Equipment Rental', parent: 'ACCESS', compounds: [] },
 ];
 
-async function createRegistryEntries(lucid: Lucid): Promise<void> {
+async function createRegistryEntries(lucid: LucidEvolution): Promise<void> {
   console.log('\nCreating registry categories...');
 
   for (const category of REGISTRY_CATEGORIES) {
@@ -298,7 +299,7 @@ async function createRegistryEntries(lucid: Lucid): Promise<void> {
 // TREASURY INITIALIZATION
 // =============================================================================
 
-async function initializeTreasury(lucid: Lucid): Promise<string | null> {
+async function initializeTreasury(lucid: LucidEvolution): Promise<string | null> {
   console.log('\nInitializing treasury with bonding curve...');
 
   const treasuryAddress = deployment.contracts?.treasury;
@@ -322,14 +323,14 @@ async function initializeTreasury(lucid: Lucid): Promise<string | null> {
     // Seed treasury with initial ADA reserve
     const tx = await lucid
       .newTx()
-      .payToContract(
+      .pay.ToContract(
         treasuryAddress,
-        { inline: treasuryDatum },
+        { kind: 'inline', value: treasuryDatum },
         { lovelace: 1_000_000_000n } // 1000 ADA initial reserve
       )
       .complete();
 
-    const signed = await tx.sign().complete();
+    const signed = await tx.sign.withWallet().complete();
     const txHash = await signed.submit();
 
     console.log(`  TX: ${txHash}`);
@@ -409,17 +410,17 @@ async function main(): Promise<void> {
   };
 
   // Initialize Lucid
-  const lucid = await Lucid.new(
-    createLucidCardanoProvider(NETWORK as 'mainnet' | 'preprod' | 'preview'),
-    NETWORK === 'mainnet' ? 'Mainnet' : 'Preprod'
+  const lucid = await Lucid(
+    createEvolutionProvider(NETWORK as 'mainnet' | 'preprod' | 'preview'),
+    NETWORK === 'mainnet' ? 'Mainnet' : NETWORK === 'preview' ? 'Preview' : 'Preprod'
   );
 
-  lucid.selectWalletFromSeed(DEPLOYER_SEED);
-  const address = await lucid.wallet.address();
+  lucid.selectWallet.fromSeed(DEPLOYER_SEED);
+  const address = await lucid.wallet().address();
   console.log(`Seeder: ${address}`);
 
   // Check balance
-  const utxos = await lucid.wallet.getUtxos();
+  const utxos = await lucid.wallet().getUtxos();
   const balance = utxos.reduce((sum, u) => sum + (u.assets.lovelace || 0n), 0n);
   console.log(`Balance: ${Number(balance) / 1_000_000} ADA\n`);
 

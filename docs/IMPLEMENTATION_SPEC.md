@@ -159,6 +159,13 @@ class UltraLifeIndexer {
 
 ### Using Lucid (or Blaze/Mesh)
 
+> **2026-12-04 (UP-7):** the service builders now use Lucid-Evolution (`@lucid-evolution/lucid`), not
+> lucid-cardano. Differences from the sketch below: `await Lucid(provider, network)` instead of
+> `Lucid.new(...)`; the provider comes from `createEvolutionProvider()` (Koios by default, see
+> `docs/CHAIN_PROVIDER.md`); outputs use `tx.pay.ToContract(addr, { kind: 'inline', value }, assets)`
+> and `tx.pay.ToAddress(...)`; unsigned CBOR is `tx.toCBOR()`.
+
+
 ```typescript
 import { Lucid, Blockfrost, Data, fromText } from 'lucid-cardano';
 
