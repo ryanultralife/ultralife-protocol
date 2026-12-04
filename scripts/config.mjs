@@ -69,7 +69,13 @@ export const NETWORK = {
   // Slot duration (seconds)
   slotDuration: 1,
 
-  // Blockfrost endpoints
+  // Chain data providers. Default is Koios (keyless). See lib/chain-provider.mjs (CHAIN_PROVIDER).
+  koios: {
+    mainnet: 'https://api.koios.rest/api/v1',
+    preprod: 'https://preprod.koios.rest/api/v1',
+    preview: 'https://preview.koios.rest/api/v1',
+  },
+  // Optional fallback only. Blockfrost preprod + IPFS close 2026-12-30; mainnet closes 2027-01-31.
   blockfrost: {
     mainnet: 'https://cardano-mainnet.blockfrost.io/api',
     preprod: 'https://cardano-preprod.blockfrost.io/api',
@@ -467,10 +473,11 @@ export const config = {
  * Validate configuration for required values.
  * Call this at script startup to fail fast on missing config.
  */
-export function validateConfig(requirements = ['blockfrostKey']) {
+export function validateConfig(requirements = []) {
   const missing = [];
 
-  if (requirements.includes('blockfrostKey') && !config.blockfrostKey) {
+  // Legacy requirement name kept for callers; only enforced when Blockfrost is explicitly selected.
+  if (requirements.includes('blockfrostKey') && (process.env.CHAIN_PROVIDER || 'koios').toLowerCase() === 'blockfrost' && !config.blockfrostKey) {
     missing.push('BLOCKFROST_API_KEY');
   }
 

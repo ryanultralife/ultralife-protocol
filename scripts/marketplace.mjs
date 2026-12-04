@@ -19,6 +19,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { createMeshProvider } from './lib/chain-provider.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -377,8 +378,8 @@ async function handleList(args, deployment, atomicWriteSync) {
       log.error('No wallet configured. Use --user <name> or set WALLET_SEED_PHRASE in .env');
       return;
     }
-    const { MeshWallet, BlockfrostProvider } = await import('@meshsdk/core');
-    const provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+    const { MeshWallet } = await import('@meshsdk/core');
+    const provider = await createMeshProvider();
     const wallet = new MeshWallet({
       networkId: CONFIG.network === 'mainnet' ? 1 : 0,
       fetcher: provider,

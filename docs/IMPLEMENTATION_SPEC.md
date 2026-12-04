@@ -69,6 +69,8 @@
 
 ## Component 1: Chain State Reading
 
+> **Update 2026-12-04 (UP-6):** the implemented chain provider is **Koios** by default (keyless), behind a provider abstraction (`scripts/lib/chain-provider.mjs`, `service/src/chain/`). Blockfrost is an optional env-selected fallback (`CHAIN_PROVIDER=blockfrost`); Blockfrost preprod + IPFS close 2026-12-30 and mainnet closes 2027-01-31. The Blockfrost snippets below are the original design notes.
+
 ### Option A: Blockfrost API
 ```typescript
 // LLM service uses Blockfrost to read chain state

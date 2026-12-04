@@ -4,7 +4,9 @@
  * Creates initial bioregions, development pool, and test data for SPO testing.
  */
 
-import { Lucid, Blockfrost, Data, fromText, Constr } from 'lucid-cardano';
+import { Lucid, Data, fromText, Constr } from 'lucid-cardano';
+import { createLucidCardanoProvider } from '../chain/lucid-providers.js';
+import { chainProviderReady } from '../chain/config.js';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -390,8 +392,8 @@ async function main(): Promise<void> {
   console.log('=== UltraLife Testnet Seeding ===\n');
   console.log(`Network: ${NETWORK}`);
 
-  if (!BLOCKFROST_KEY || !DEPLOYER_SEED) {
-    console.error('BLOCKFROST_API_KEY and DEPLOYER_SEED required');
+  if (!chainProviderReady(BLOCKFROST_KEY) || !DEPLOYER_SEED) {
+    console.error('DEPLOYER_SEED required (and BLOCKFROST_API_KEY only when CHAIN_PROVIDER=blockfrost; default Koios needs no key)');
     process.exit(1);
   }
 
@@ -408,10 +410,7 @@ async function main(): Promise<void> {
 
   // Initialize Lucid
   const lucid = await Lucid.new(
-    new Blockfrost(
-      `https://cardano-${NETWORK}.blockfrost.io/api`,
-      BLOCKFROST_KEY
-    ),
+    createLucidCardanoProvider(NETWORK as 'mainnet' | 'preprod' | 'preview'),
     NETWORK === 'mainnet' ? 'Mainnet' : 'Preprod'
   );
 

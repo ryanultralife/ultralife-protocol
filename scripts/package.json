@@ -11,7 +11,7 @@
     "config:cycles": "node -e \"import('./config.mjs').then(m => console.log(JSON.stringify(m.CYCLES, null, 2)))\"",
     "config:care": "node -e \"import('./config.mjs').then(m => console.log(JSON.stringify(m.CARE, null, 2)))\"",
     "config:impact": "node -e \"import('./config.mjs').then(m => console.log(JSON.stringify(m.IMPACT, null, 2)))\"",
-    "config:validate": "node -e \"import('./config.mjs').then(m => { try { m.validateConfig(['blockfrostKey', 'walletMnemonic']); console.log('Configuration valid'); } catch(e) { console.error(e.message); process.exit(1); } })\"",
+    "config:validate": "node -e \"import('./config.mjs').then(m => { try { m.validateConfig(['walletMnemonic']); console.log('Configuration valid'); } catch(e) { console.error(e.message); process.exit(1); } })\"",
     "deploy": "node deploy.mjs",
     "deploy:testnet": "node deploy-testnet.mjs",
     "deploy:references": "node deploy-references.mjs --all",

@@ -16,7 +16,7 @@ Prepared 2026-11-29 (PT) on branch `grok-bot/predeploy-hardening-r2`, after Ryan
 
 | # | Prerequisite | Owner | Status |
 |---|--------------|-------|--------|
-| P1 | Blockfrost **preprod** project key, stored only in env / Supabase secrets (never in git or chat). | Ryan | not done |
+| P1 | Chain provider: **Koios** by default (keyless, no signup). Blockfrost is an optional fallback (`CHAIN_PROVIDER=blockfrost`) and its preprod service closes 2026-12-30, so no Blockfrost key is needed. | — | done (Koios default, UP-6) |
 | P2 | Funded preprod wallet (tADA from the Cardano testnet faucet). Rough budget, **estimate only**: ~150 tADA for reference-script UTxOs + ~30 tADA for rehearsal txs and collateral. | Ryan | not done |
 | P3 | Second funded preprod wallet for negative tests (stranger / stale-key role) and the `recovery.ak` `k_new` role. | Ryan | not done |
 | P4 | Signing path: CIP-30 wallet (Eternl / Lace) on preprod via portal `/sign`, **or** `cardano-cli transaction sign` on Ryan's own machine with keys that never leave it. | Ryan | not done |
@@ -182,4 +182,4 @@ One vkey witness adds 106 B. With reference scripts, each tx drops by roughly th
 
 - G1: closed for reference scripts (`--step deploy-refs`, unsigned). Parameter application runs locally with the Aiken CLI.
 - G2: closed for `MintBasic` and the provenance lifecycle plus the Merkle / proof library. **Open** for `records` / `memory` (section 4).
-- P1: a Blockfrost key is optional. Without one the harness uses keyless Koios. Koios reads and Ogmios evaluation were exercised (see PR); Koios submit has not been exercised yet.
+- P1: Koios is the default provider (`CHAIN_PROVIDER=koios`); Blockfrost is only used if `CHAIN_PROVIDER=blockfrost` (preprod closes 2026-12-30). Koios reads and Ogmios evaluation were exercised (see PR); Koios submit has not been exercised yet.

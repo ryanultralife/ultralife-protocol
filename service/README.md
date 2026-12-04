@@ -37,12 +37,12 @@ This means users can ask:
 │  ┌─────────────┐ ┌─────────────┐ ┌─────────────┐              │
 │  │  Indexer    │ │  Builder    │ │  MCP Tools  │              │
 │  │             │ │             │ │             │              │
-│  │ Blockfrost  │ │ Lucid       │ │ 20+ tools   │              │
+│  │ Koios       │ │ Lucid       │ │ 20+ tools   │              │
 │  │ queries     │ │ transactions│ │ for LLM     │              │
 │  └─────────────┘ └─────────────┘ └─────────────┘              │
 └─────────────────────────────────────────────────────────────────┘
                          │
-                         │ Blockfrost API / Cardano Node
+                         │ Koios API (default) / Cardano Node
                          ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │  CARDANO NETWORK                                                 │
@@ -86,14 +86,14 @@ npm install
 
 ```bash
 cp .env.example .env
-# Edit .env with your Blockfrost API key
+# Chain provider defaults to keyless Koios (CHAIN_PROVIDER=koios); no Blockfrost key needed
 ```
 
 ### 3. Deploy Contracts (First Time Only)
 
 ```bash
-# Need: Blockfrost key + funded wallet seed phrase
-export BLOCKFROST_API_KEY=your_key
+# Need: funded wallet seed phrase (chain provider defaults to keyless Koios)
+export CHAIN_PROVIDER=koios
 export DEPLOYER_SEED="your 24 word seed phrase"
 
 npm run deploy-scripts

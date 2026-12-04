@@ -15,7 +15,6 @@
  */
 
 import {
-  BlockfrostProvider,
   MeshWallet,
   MeshTxBuilder,
   resolvePaymentKeyHash,
@@ -39,6 +38,7 @@ import {
   applyValidatorParams,
   getUniqueValidators,
 } from './testnet-config.mjs';
+import { createMeshProvider, hasChainProvider } from './lib/chain-provider.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -233,8 +233,8 @@ async function main() {
   }
 
   // Check configuration
-  if (!CONFIG.blockfrostKey || !CONFIG.walletMnemonic) {
-    log.error('Missing configuration. Set BLOCKFROST_API_KEY and WALLET_SEED_PHRASE in .env');
+  if (!hasChainProvider() || !CONFIG.walletMnemonic) {
+    log.error('Missing configuration. WALLET_SEED_PHRASE required (and BLOCKFROST_API_KEY only if CHAIN_PROVIDER=blockfrost; default Koios needs no key)');
     process.exit(1);
   }
 
@@ -254,7 +254,7 @@ async function main() {
   deployment.references = deployment.references || {};
 
   // Initialize provider and wallet
-  const provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+  const provider = await createMeshProvider();
   const wallet = new MeshWallet({
     networkId: CONFIG.network === 'mainnet' ? 1 : 0,
     fetcher: provider,

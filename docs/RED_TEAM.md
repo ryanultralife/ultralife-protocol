@@ -45,7 +45,7 @@ This is rehearsal. Passing it does **not** mean preprod is safe.
 
 ## What to attack on preprod (burner only)
 
-Need: throwaway mnemonic, faucet ADA, Blockfrost preprod key. **Not** in git, **not** in chat, **not** in the protocol bot.
+Need: throwaway mnemonic and faucet ADA (chain reads use keyless Koios by default; no Blockfrost key needed). **Not** in git, **not** in chat, **not** in the protocol bot.
 
 1. Submit a spend of the genesis out-ref → node/script must reject.
 2. Mint `ULTRA` / `pNFT` with a freshly compiled lookalike policy → different policy id, not theft. Confirm Koios does not list it under `7c9f5578…`.

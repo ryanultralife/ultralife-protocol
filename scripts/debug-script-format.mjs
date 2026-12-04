@@ -4,7 +4,7 @@
  * Run this on the user's machine where deps are installed
  */
 
-import { resolveScriptHash, MeshTxBuilder, BlockfrostProvider, applyCborEncoding } from '@meshsdk/core';
+import { resolveScriptHash, MeshTxBuilder, applyCborEncoding } from '@meshsdk/core';
 import 'dotenv/config';
 
 // test_simple compiled code from plutus.json

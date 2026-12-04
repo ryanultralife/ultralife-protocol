@@ -4,7 +4,7 @@
  *
  * Env (scripts/.env — gitignored):
  *   NETWORK=preprod
- *   BLOCKFROST_API_KEY=preprod...
+ *   CHAIN_PROVIDER=koios (default, keyless) | blockfrost (fallback, needs BLOCKFROST_API_KEY)
  *   WALLET_SEED_PHRASE=twenty four words of a THROWAY faucet wallet
  *
  * Abort if the derived address is the live pNFT holder.
@@ -14,7 +14,8 @@
  *   node red-team-preprod.mjs --attack steal-pnft --submit   # actually hit the node
  */
 import "dotenv/config";
-import { BlockfrostProvider, MeshWallet, MeshTxBuilder } from "@meshsdk/core";
+import { MeshWallet, MeshTxBuilder } from "@meshsdk/core";
+import { createMeshProvider, hasChainProvider } from './lib/chain-provider.mjs';
 
 const HOLDER =
   "addr_test1qq7h5wjmrzndkgh72yccequa8hmmyl4zvun69s9f0tkkjj5e26dxj5xkkwfd3we2lak2wnn7f7rskcz97phn7wt3ly0qtvtzzc";
@@ -39,13 +40,12 @@ if (attack === "recon" || !process.env.WALLET_SEED_PHRASE) {
   process.exit(r.status ?? 1);
 }
 
-const key = process.env.BLOCKFROST_API_KEY;
 const seed = process.env.WALLET_SEED_PHRASE?.trim().split(/\s+/);
-if (!key || key.startsWith("your_")) fail("BLOCKFROST_API_KEY missing. Burner only.");
+if (!hasChainProvider()) fail("Chain provider not configured (CHAIN_PROVIDER=blockfrost needs BLOCKFROST_API_KEY; default Koios needs no key). Burner only.");
 if (!seed || seed.length < 15) fail("WALLET_SEED_PHRASE missing. Generate a NEW one with npm run setup:generate.");
 if (/your twenty four/i.test(process.env.WALLET_SEED_PHRASE)) fail("placeholder seed");
 
-const provider = new BlockfrostProvider(key);
+const provider = await createMeshProvider();
 const wallet = new MeshWallet({
   networkId: 0,
   fetcher: provider,

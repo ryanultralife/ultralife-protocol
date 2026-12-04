@@ -11,12 +11,12 @@
 
 import {
   Lucid,
-  Blockfrost,
   Data,
   fromText,
   fromHex,
   Constr,
 } from '@lucid-evolution/lucid';
+import { createEvolutionProvider } from '../chain/lucid-providers.js';
 import type {
   LucidEvolution,
   UTxO,
@@ -247,15 +247,12 @@ export class ComposableTxBuilder {
 
   /**
    * @param presetProtocolParameters Optional cached protocol parameters. When
-   * provided, Lucid skips its per-instance Blockfrost params fetch — callers
+   * provided, Lucid skips its per-instance provider params fetch — callers
    * that create a builder per request (web/build.ts) fetch them once and reuse.
    */
   async initialize(presetProtocolParameters?: ProtocolParameters): Promise<void> {
     this.lucid = await Lucid(
-      new Blockfrost(
-        `https://cardano-${this.config.network}.blockfrost.io/api`,
-        this.config.blockfrostApiKey
-      ),
+      createEvolutionProvider(this.config.network, this.config.blockfrostApiKey),
       this.config.network === 'mainnet' ? 'Mainnet'
         : this.config.network === 'preview' ? 'Preview'
         : 'Preprod',

@@ -1,11 +1,12 @@
 /**
  * UltraLife Chain Indexer
  * 
- * Reads chain state via Blockfrost and provides typed access to UltraLife data.
+ * Reads chain state via the selected chain provider (Koios by default, keyless;
+ * Blockfrost only when CHAIN_PROVIDER=blockfrost) and provides typed access to UltraLife data.
  * This is what the LLM uses to query current state.
  */
 
-import { BlockFrostAPI } from '@blockfrost/blockfrost-js';
+import { ChainReadApi, createChainReadApi } from '../chain/indexer-api.js';
 import * as cbor from 'cbor';
 import type {
   UltraLifeConfig,
@@ -32,7 +33,7 @@ import type {
 // =============================================================================
 
 export class UltraLifeIndexer {
-  private api: BlockFrostAPI;
+  private api: ChainReadApi;
   private config: UltraLifeConfig;
   
   // Caches for fast queries (refreshed periodically)
@@ -46,10 +47,7 @@ export class UltraLifeIndexer {
 
   constructor(config: UltraLifeConfig) {
     this.config = config;
-    this.api = new BlockFrostAPI({
-      projectId: config.blockfrostApiKey,
-      network: config.network === 'mainnet' ? 'mainnet' : 'preprod',
-    });
+    this.api = createChainReadApi(config);
   }
 
   // ===========================================================================

@@ -12,7 +12,6 @@
  */
 
 import {
-  BlockfrostProvider,
   MeshWallet,
   MeshTxBuilder,
   serializePlutusScript,
@@ -29,6 +28,7 @@ import {
   atomicWriteSync,
   formatAda,
 } from './utils.mjs';
+import { createMeshProvider, hasChainProvider } from './lib/chain-provider.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -106,11 +106,11 @@ class TestContext {
   }
 
   async init() {
-    if (!CONFIG.blockfrostKey || !CONFIG.walletMnemonic) {
-      throw new Error('Missing BLOCKFROST_API_KEY or WALLET_SEED_PHRASE');
+    if (!hasChainProvider() || !CONFIG.walletMnemonic) {
+      throw new Error('Missing WALLET_SEED_PHRASE (BLOCKFROST_API_KEY only if CHAIN_PROVIDER=blockfrost; default Koios needs no key)');
     }
 
-    this.provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+    this.provider = await createMeshProvider();
     this.wallet = new MeshWallet({
       networkId: CONFIG.network === 'mainnet' ? 1 : 0,
       fetcher: this.provider,

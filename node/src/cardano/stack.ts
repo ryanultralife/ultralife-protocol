@@ -99,7 +99,7 @@ export const CARDANO_STACK: StackItem[] = [
     source: "TxPipe · github.com/txpipe/dolos",
     url: "https://github.com/txpipe/dolos",
     status: "wired",
-    why: "MCP indexer today talks to Blockfrost. Dolos is a self-hosted Mini-Blockfrost drop-in.",
+    why: "MCP indexer today talks to Koios by default (CHAIN_PROVIDER). Dolos is a self-hosted Mini-Blockfrost drop-in and a future swap option.",
     apply: "Indexer surface is address/UTxO/script queries. Swap provider without changing protocol tools.",
   },
   {

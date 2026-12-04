@@ -18,7 +18,6 @@
  */
 
 import {
-  BlockfrostProvider,
   MeshWallet,
   MeshTxBuilder,
   resolveScriptHash,
@@ -35,6 +34,7 @@ import {
   calculateRequiredBalance,
   formatAda,
 } from './utils.mjs';
+import { createMeshProvider, hasChainProvider } from './lib/chain-provider.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -144,11 +144,11 @@ async function checkPrerequisites() {
 
   const issues = [];
 
-  // Check Blockfrost API key
-  if (!CONFIG.blockfrostKey) {
-    issues.push('BLOCKFROST_API_KEY not set in .env');
+  // Chain provider (Koios by default, keyless)
+  if (!hasChainProvider()) {
+    issues.push('CHAIN_PROVIDER=blockfrost needs BLOCKFROST_API_KEY (default Koios needs no key)');
   } else {
-    log.success('Blockfrost API key configured');
+    log.success('Chain provider configured (Koios by default)');
   }
 
   // Check wallet mnemonic
@@ -184,7 +184,7 @@ async function checkPrerequisites() {
   }
 
   // Initialize provider and wallet
-  const provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+  const provider = await createMeshProvider();
   const wallet = new MeshWallet({
     networkId: CONFIG.network === 'mainnet' ? 1 : 0,
     fetcher: provider,

@@ -10,7 +10,7 @@
  */
 
 import type { Express, Request, Response } from 'express';
-import { Blockfrost } from '@lucid-evolution/lucid';
+import { createEvolutionProvider } from '../chain/lucid-providers.js';
 import type { ProtocolParameters } from '@lucid-evolution/lucid';
 import { ComposableTxBuilder, CompositionBundles } from '../builder/composable.js';
 import { UltraLifeIndexer } from '../indexer/index.js';
@@ -29,10 +29,7 @@ function getIndexer(): UltraLifeIndexer {
 
 function getProtocolParameters(): Promise<ProtocolParameters> {
   if (!paramsCache) {
-    const provider = new Blockfrost(
-      `https://cardano-${TESTNET_CONFIG.network}.blockfrost.io/api`,
-      TESTNET_CONFIG.blockfrostApiKey
-    );
+    const provider = createEvolutionProvider(TESTNET_CONFIG.network, TESTNET_CONFIG.blockfrostApiKey);
     paramsCache = provider.getProtocolParameters().catch((e) => {
       paramsCache = null; // don't cache failures
       throw e;

@@ -1107,7 +1107,9 @@ All commands require these environment variables (set in `.env`):
 
 ```bash
 # Required
-BLOCKFROST_API_KEY=your_blockfrost_api_key
+# Chain provider: koios (default) | blockfrost (optional fallback; preprod closes 2026-12-30)
+CHAIN_PROVIDER=koios
+# BLOCKFROST_API_KEY=   # only when CHAIN_PROVIDER=blockfrost
 WALLET_SEED_PHRASE=your_24_word_seed_phrase
 NETWORK=preprod  # or preview, mainnet
 

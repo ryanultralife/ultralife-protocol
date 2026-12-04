@@ -4,11 +4,12 @@
  * Default is UNSIGNED CBOR (Ryan signs). --submit is the only sign+submit path.
  * Keep WALLET_SEED_PHRASE off agent boxes.
  * Mutations look up on-chain RequestDatum/BidDatum/EscrowDatum. Not deployment.json chainIndex.
- * Honest BLOCKED if Blockfrost, Standard pNFT, script ref, factory UTxO, or on-chain datum is missing.
+ * Honest BLOCKED if the chain provider (Koios by default), Standard pNFT, script ref, factory UTxO, or on-chain datum is missing.
  */
 import crypto from 'crypto';
 import { atomicWriteSync, safeReadJson, getCurrentSlot } from './utils.mjs';
 import { parseImpactList, expectedCompoundConstr, compoundFlowConstr, decodeWorkAuctionDatum } from './work-auction-datums.mjs';
+import { createMeshProvider, hasChainProvider } from './lib/chain-provider.mjs';
 
 function bytes(str) {
   return { bytes: Buffer.from(str || '', 'utf8').toString('hex') };
@@ -259,8 +260,8 @@ export async function runChain(ctx) {
 
   if (hasFlag('--list-types')) return;
   if (hasFlag('--list-jobs') || hasFlag('--list') || hasFlag('--show') || hasFlag('--list-bids') || hasFlag('--my-jobs')) {
-    if (!CONFIG.blockfrostKey) {
-      blocked(log, 'BLOCKFROST_API_KEY required to list on-chain jobs. Live path does not read deployment.json listings.');
+    if (!hasChainProvider()) {
+      blocked(log, 'Chain provider not configured (CHAIN_PROVIDER=blockfrost needs BLOCKFROST_API_KEY; default Koios needs no key) to list on-chain jobs. Live path does not read deployment.json listings.');
       process.exit(1);
     }
     const resolvedEarly = resolveWorkAuction(deployment);
@@ -268,8 +269,8 @@ export async function runChain(ctx) {
       blocked(log, 'work_auction script address missing; cannot query RequestDatum UTxOs. Not falling back to local JSON.');
       process.exit(1);
     }
-    const { BlockfrostProvider, deserializeDatum } = await import('@meshsdk/core');
-    const provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+    const { deserializeDatum } = await import('@meshsdk/core');
+    const provider = await createMeshProvider();
     const utxos = await provider.fetchAddressUTxOs(resolvedEarly.address);
     const decoded = [];
     for (const u of utxos) {
@@ -299,8 +300,8 @@ export async function runChain(ctx) {
   }
 
   const missing = [];
-  if (!CONFIG.blockfrostKey || String(CONFIG.blockfrostKey).includes('your_blockfrost')) {
-    missing.push('BLOCKFROST_API_KEY (preprod project)');
+  if (!hasChainProvider()) {
+    missing.push('chain provider key (only when CHAIN_PROVIDER=blockfrost; default Koios needs no key)');
   }
   if (!CONFIG.walletMnemonic || String(CONFIG.walletMnemonic).includes('your twenty')) {
     if (unsigned && process.env.WALLET_ADDRESS) {
@@ -324,8 +325,8 @@ export async function runChain(ctx) {
     process.exit(1);
   }
 
-  const { BlockfrostProvider, MeshWallet, MeshTxBuilder, deserializeAddress, deserializeDatum } = await import('@meshsdk/core');
-  const provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+  const { MeshWallet, MeshTxBuilder, deserializeAddress, deserializeDatum } = await import('@meshsdk/core');
+  const provider = await createMeshProvider();
   let wallet = null;
   let address = process.env.WALLET_ADDRESS || null;
   if (CONFIG.walletMnemonic && !String(CONFIG.walletMnemonic).includes('your twenty')) {
