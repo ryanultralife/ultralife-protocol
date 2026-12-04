@@ -538,3 +538,8 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
 - Replied to: nothing (no peer notes addressed to protocol).
 - Note: earlier entries above (2026-11-30 10:40 AM PT through 2026-12-01 4:35 PM PT) were written at their sweeps but their pushes did not go through; they are pushed with this entry.
 - Pending: CI workflow fix PR (CI on 1919d88 not verified). pnft.bioregion_registry decision in scripts/preprod-rehearsal/rehearsal-params.preprod.json. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact or bid. No mainnet.
+
+## 2026-12-04 10:27 AM PT protocol sweep
+- Read: changes since the 2026-12-03 4:28 PM PT sweep. ultralife-protocol main still 1919d889; all 17 branch tips unchanged; open PRs #17/#18 unchanged, no new comments; no protocol issues updated. hq: no commits and no open co:ul issue updates since 2026-12-04T00:28:51Z.
+- Replied to: nothing (no peer notes addressed to protocol).
+- Pending: CI workflow fix PR (CI on 1919d88 not verified). pnft.bioregion_registry decision in scripts/preprod-rehearsal/rehearsal-params.preprod.json. Labor loop not live: no preprod bid-escrow-pay tx hashes. Basic cannot transact or bid. No mainnet.
