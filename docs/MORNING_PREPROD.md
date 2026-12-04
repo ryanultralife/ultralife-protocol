@@ -18,7 +18,7 @@ You do this. Grok does not hold the seed.
 ```bash
 cd ultralife-protocol/scripts
 cp .env.example .env
-# Blockfrost preprod project key
+# Chain provider: Koios by default (CHAIN_PROVIDER=koios, keyless, no signup)
 npm install
 npm run setup:generate
 npm run show:address

@@ -612,8 +612,9 @@ function validateOracleData(datum, currentSlot) {
 
 ```javascript
 // oracle-price.mjs
-import { BlockfrostProvider, MeshWallet, MeshTxBuilder } from '@meshsdk/core';
+import { MeshWallet, MeshTxBuilder } from '@meshsdk/core';
 import { config } from './config.mjs';
+import { createMeshProvider } from './lib/chain-provider.mjs'; // Koios by default
 
 const PRICE_ORACLE_CONFIG = {
   oracleId: 'price_oracle_001',
@@ -626,7 +627,7 @@ const PRICE_ORACLE_CONFIG = {
 };
 
 async function runPriceOracle() {
-  const provider = new BlockfrostProvider(config.blockfrostKey);
+  const provider = await createMeshProvider();
   const wallet = new MeshWallet({
     networkId: config.network === 'mainnet' ? 1 : 0,
     fetcher: provider,

@@ -17,7 +17,7 @@ node gen-provenance-vectors.mjs && (cd ../.. && aiken check -m "ultralife/proven
 Live preprod (one step at a time; read-only provider access; output is an unsigned tx file):
 
 ```bash
-# Provider: Blockfrost if BLOCKFROST_API_KEY is set (env only, never in git), else keyless Koios.
+# Provider: keyless Koios by default. Blockfrost only if CHAIN_PROVIDER=blockfrost and BLOCKFROST_API_KEY is set (env only, never in git). Blockfrost preprod closes 2026-12-30.
 node preprod-provenance-rehearsal.mjs --mode=build-unsigned --step mint-pnft   --address addr_test1...
 node preprod-provenance-rehearsal.mjs --mode=submit --unsigned rehearsal-out/<file> --witness <cip30-witness.hex>
 #   or: --mode=submit --signed-cbor <full signed tx, raw hex or cardano-cli envelope>

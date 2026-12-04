@@ -148,7 +148,7 @@ cd ultralife-protocol/scripts
 npm install
 
 # Configure (create .env file)
-echo "BLOCKFROST_API_KEY=preprodYOUR_KEY_HERE" > .env
+echo "CHAIN_PROVIDER=koios" > .env   # keyless Koios (default); no Blockfrost key needed
 echo "WALLET_SEED_PHRASE=your 24 word seed phrase here" >> .env
 echo "NETWORK=preprod" >> .env
 
@@ -197,7 +197,7 @@ scripts/
 | MCP Server | Defined | 30+ tools, needs MeshSDK migration |
 | Claude Direct | Working | Build/run commands through conversation |
 | Transaction Building | Working | `scripts/mint-pnft.mjs` operational |
-| Chain Indexer | Partial | Blockfrost integration ready |
+| Chain Indexer | Partial | Koios by default (provider abstraction; Blockfrost optional fallback until 2026-12-30) |
 
 ### Using Any LLM Coding Agent
 

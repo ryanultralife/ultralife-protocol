@@ -4,27 +4,20 @@
  * Deploys all contracts to Cardano testnet in dependency order.
  * 
  * Prerequisites:
- * - BLOCKFROST_KEY environment variable
+ * - No chain provider key needed: this script only prepares deployment files offline.
  * - NETWORK environment variable (preview, preprod, mainnet)
  * - Compiled contracts in ../contracts/plutus.json
  * 
  * Usage:
  *   npm install
- *   export BLOCKFROST_KEY=your_key
  *   export NETWORK=preview
  *   node deploy.mjs
  */
 
-import { BlockfrostProvider } from '@meshsdk/core';
 import fs from 'fs';
 
-const BLOCKFROST_KEY = process.env.BLOCKFROST_KEY;
 const NETWORK = process.env.NETWORK || 'preprod';
 
-if (!BLOCKFROST_KEY) {
-  console.error('Error: BLOCKFROST_KEY environment variable required');
-  process.exit(1);
-}
 
 /**
  * Contract deployment order (respects dependencies)

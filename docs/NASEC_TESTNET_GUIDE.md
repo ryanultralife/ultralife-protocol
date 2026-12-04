@@ -12,11 +12,8 @@ See [TESTNET_STATUS.md](./TESTNET_STATUS.md) for deployment details.
 
 ### 1. Get Credentials
 
-**Blockfrost API Key** (free):
-```
-https://blockfrost.io
-→ Sign up → Create Project → Select "Cardano preprod" → Copy API key
-```
+**Chain provider: Koios (default, keyless, no signup).** No API key is needed.
+Blockfrost is an optional fallback (`CHAIN_PROVIDER=blockfrost`); its preprod service closes 2026-12-30.
 
 **Testnet Wallet Seed**:
 - Create a new wallet in Eternl/Nami/Lace (Preprod network)
@@ -39,7 +36,7 @@ npm run setup
 ```
 
 The setup wizard will:
-- Guide you through getting a Blockfrost API key
+- Check that the chain provider (Koios by default) is reachable
 - Generate a test wallet or use your existing seed phrase
 - Check your balance and show the faucet link
 - Ask what you'd like to do next
@@ -145,7 +142,7 @@ I charge 2% margin, pool ticker is NASEC."
                             ▼
 ┌──────────────────────────────────────────────────────────┐
 │  UltraLife MCP Server                                    │
-│  - Reads chain state (Blockfrost)                       │
+│  - Reads chain state (Koios)                            │
 │  - Builds UNSIGNED transactions                         │
 │  - NO private keys                                       │
 └───────────────────────────┬──────────────────────────────┘

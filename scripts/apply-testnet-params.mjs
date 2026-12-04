@@ -11,7 +11,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import 'dotenv/config';
-import { MeshWallet, BlockfrostProvider, resolvePaymentKeyHash } from '@meshsdk/core';
+import { MeshWallet, resolvePaymentKeyHash } from '@meshsdk/core';
+import { createMeshProvider, hasChainProvider } from './lib/chain-provider.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -65,12 +66,12 @@ async function main() {
     walletMnemonic: process.env.WALLET_SEED_PHRASE,
   };
 
-  if (!CONFIG.blockfrostKey || !CONFIG.walletMnemonic) {
-    console.error('❌ Missing BLOCKFROST_API_KEY or WALLET_SEED_PHRASE in .env');
+  if (!hasChainProvider() || !CONFIG.walletMnemonic) {
+    console.error('❌ Missing WALLET_SEED_PHRASE in .env (BLOCKFROST_API_KEY only if CHAIN_PROVIDER=blockfrost; default Koios needs no key)');
     process.exit(1);
   }
 
-  const provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+  const provider = await createMeshProvider();
   const wallet = new MeshWallet({
     networkId: CONFIG.network === 'mainnet' ? 1 : 0,
     fetcher: provider,

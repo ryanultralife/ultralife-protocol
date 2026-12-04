@@ -4,7 +4,7 @@ UltraLife grew two LLM interfaces. They are not two protocols.
 
 | Stack | Where | Talks to | Signing |
 |-------|--------|----------|---------|
-| `service/` MCP | this repo | Blockfrost + Lucid (MeshSDK migration still open) | Unsigned CBOR |
+| `service/` MCP | this repo | Koios + Lucid by default (Blockfrost optional fallback; MeshSDK migration still open) | Unsigned CBOR |
 | `ultralife-node` | https://github.com/ryanultralife/ultralife-node | In-browser WASM CEK | Demo keys in-tab |
 
 ## One name list

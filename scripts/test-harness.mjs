@@ -13,7 +13,6 @@
  */
 
 import {
-  BlockfrostProvider,
   MeshWallet,
   MeshTxBuilder,
   serializePlutusScript,
@@ -27,6 +26,7 @@ import {
   atomicWriteSync,
   estimateCurrentSlot,
 } from './utils.mjs';
+import { createMeshProvider, hasChainProvider } from './lib/chain-provider.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -65,11 +65,11 @@ class TestHarness {
     console.log('   UltraLife Protocol Test Harness');
     console.log('========================================\n');
 
-    if (!CONFIG.blockfrostKey || !CONFIG.walletMnemonic) {
-      throw new Error('Missing BLOCKFROST_API_KEY or WALLET_SEED_PHRASE in .env');
+    if (!hasChainProvider() || !CONFIG.walletMnemonic) {
+      throw new Error('Missing WALLET_SEED_PHRASE in .env (BLOCKFROST_API_KEY only if CHAIN_PROVIDER=blockfrost; default Koios needs no key)');
     }
 
-    this.provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+    this.provider = await createMeshProvider();
     this.wallet = new MeshWallet({
       networkId: CONFIG.network === 'mainnet' ? 1 : 0,
       fetcher: this.provider,

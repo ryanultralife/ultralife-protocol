@@ -79,7 +79,7 @@ npm run setup
 ```
 
 The setup wizard will:
-- Validate or prompt for your Blockfrost API key (free from blockfrost.io)
+- Check the chain provider (Koios by default, keyless; no Blockfrost key needed)
 - Generate a new test wallet or use your existing seed phrase
 - Check your balance and show the faucet link if needed
 - Guide you through what you can do next
@@ -170,7 +170,7 @@ Let me help you get set up. I'll run the setup wizard...
 Running npm run setup...
 
 The wizard will walk you through:
-1. Getting a free Blockfrost API key
+1. Checking the chain provider (Koios by default, keyless)
 2. Setting up a test wallet
 3. Getting test ADA from the faucet
 
@@ -290,8 +290,8 @@ ultralife-protocol/
 
 ## Troubleshooting
 
-**"I don't have a Blockfrost key"**
-- Say: "Help me get a Blockfrost API key"
+**"Do I need a Blockfrost key?"**
+- Say: "No. The default chain provider is keyless Koios. Blockfrost is an optional fallback and its preprod service closes 2026-12-30."
 
 **"I need test ADA"**
 - Say: "Show me my address so I can get test ADA from the faucet"

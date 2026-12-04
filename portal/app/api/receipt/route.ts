@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 const KOIOS_BASE = (process.env.NEXT_PUBLIC_KOIOS_URL || 'https://preprod.koios.rest').replace(/\/+$/, '');
+// Blockfrost is an optional fallback only: CHAIN_PROVIDER=blockfrost. Blockfrost preprod closes 2026-12-30.
+const USE_BLOCKFROST_FALLBACK = (process.env.CHAIN_PROVIDER || 'koios').trim().toLowerCase() === 'blockfrost';
 const BLOCKFROST_KEY = process.env.BLOCKFROST_PREPROD_API_KEY || '';
+// Optional Koios bearer token (registered free tier = higher limits). Env only.
+const KOIOS_TOKEN = process.env.KOIOS_API_TOKEN || '';
+const koiosHeaders = (extra: Record<string, string> = {}): Record<string, string> =>
+  KOIOS_TOKEN ? { ...extra, Authorization: `Bearer ${KOIOS_TOKEN}` } : extra;
 const KNOWN_PREPROD_POLICY = '7c9f5578c7d5815c89af5d4f4635b2aa390e3ed06facdb3ecf9971fc';
 
 function utf8ToHex(value: string): string {
@@ -23,7 +29,7 @@ export async function GET(req: NextRequest) {
       const txHash = q.toLowerCase();
       const koiosRes = await fetch(`${KOIOS_BASE}/api/v1/tx_info`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: koiosHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ _tx_hashes: [txHash], _assets: true, _metadata: true }),
         next: { revalidate: 30 }
       });
@@ -33,7 +39,7 @@ export async function GET(req: NextRequest) {
           return NextResponse.json({ source: 'koios', kind: 'tx', record: data[0] });
         }
       }
-      if (BLOCKFROST_KEY) {
+      if (USE_BLOCKFROST_FALLBACK && BLOCKFROST_KEY) {
         const bfRes = await fetch(`https://cardano-preprod.blockfrost.io/api/v0/txs/${txHash}`, {
           headers: { project_id: BLOCKFROST_KEY }
         });
@@ -46,7 +52,7 @@ export async function GET(req: NextRequest) {
     if (/^[0-9a-fA-F]{56}$/.test(q)) {
       const policyRes = await fetch(
         `${KOIOS_BASE}/api/v1/policy_asset_list?_asset_policy=${q.toLowerCase()}`,
-        { next: { revalidate: 60 } }
+        { headers: koiosHeaders(), next: { revalidate: 60 } }
       );
       if (policyRes.ok) {
         return NextResponse.json({ source: 'koios', kind: 'policy', record: await policyRes.json() });
@@ -57,7 +63,7 @@ export async function GET(req: NextRequest) {
     if (/^asset1[0-9a-z]{38}$/i.test(q)) {
       const policyRes = await fetch(
         `${KOIOS_BASE}/api/v1/policy_asset_info?_asset_policy=${KNOWN_PREPROD_POLICY}`,
-        { next: { revalidate: 60 } }
+        { headers: koiosHeaders(), next: { revalidate: 60 } }
       );
       if (policyRes.ok) {
         const assets: unknown = await policyRes.json();
@@ -82,7 +88,7 @@ export async function GET(req: NextRequest) {
       const assetNameHex = utf8ToHex(q);
       const assetRes = await fetch(`${KOIOS_BASE}/api/v1/asset_info`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: koiosHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ _asset_list: [[KNOWN_PREPROD_POLICY, assetNameHex]] }),
         next: { revalidate: 60 }
       });

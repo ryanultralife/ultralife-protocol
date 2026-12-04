@@ -18,8 +18,8 @@
  *                           evaluates every tx with `aiken tx simulate` (local Plutus machine,
  *                           preprod slot config). Nothing touches the chain. Numbers are local.
  *   --mode=build-unsigned --step <s> --address <addr_test1...>
- *                           Reads live preprod UTxOs (Blockfrost if BLOCKFROST_API_KEY / --blockfrost-key,
- *                           else keyless Koios), builds one unsigned tx, evaluates ExUnits with the
+ *                           Reads live preprod UTxOs (keyless Koios by default; Blockfrost only if
+ *                           CHAIN_PROVIDER=blockfrost and BLOCKFROST_API_KEY / --blockfrost-key), builds one unsigned tx, evaluates ExUnits with the
  *                           provider, prints size / fee / min-ADA, writes the unsigned CBOR file.
  *                           Steps: deploy-refs | mint-pnft | open-stream | anchor | rotate-auth | close-stream
  *   --mode=submit --signed-cbor <file>
@@ -114,8 +114,13 @@ async function koiosCostModels() {
   return [c.PlutusV1, c.PlutusV2, c.PlutusV3];
 }
 
+/** Blockfrost is an optional fallback only (CHAIN_PROVIDER=blockfrost). Preprod closes 2026-12-30. */
+function useBlockfrostFallback() {
+  return (process.env.CHAIN_PROVIDER || 'koios').trim().toLowerCase() === 'blockfrost';
+}
+
 async function tipSlot(provider) {
-  const key = process.env.BLOCKFROST_API_KEY || arg('blockfrost-key');
+  const key = useBlockfrostFallback() ? (process.env.BLOCKFROST_API_KEY || arg('blockfrost-key')) : null;
   if (key) {
     const r = await fetch('https://cardano-preprod.blockfrost.io/api/v0/blocks/latest', { headers: { project_id: key } });
     if (!r.ok) throw new Error(`blockfrost tip HTTP ${r.status}`);
@@ -573,7 +578,8 @@ async function offlineSim() {
 // ---------------------------------------------------------------- live build-unsigned
 async function liveEnv() {
   const M = await mesh();
-  const key = process.env.BLOCKFROST_API_KEY || arg('blockfrost-key');
+  const key = useBlockfrostFallback() ? (process.env.BLOCKFROST_API_KEY || arg('blockfrost-key')) : null;
+  if (useBlockfrostFallback() && !key) throw new Error('CHAIN_PROVIDER=blockfrost needs BLOCKFROST_API_KEY (default Koios needs no key)');
   const provider = key ? new M.BlockfrostProvider(key) : new M.KoiosProvider('preprod');
   if (!key) { const cm = await koiosCostModels(); provider.fetchCostModels = async () => cm; }
   return { M, provider, providerName: key ? 'blockfrost-preprod' : 'koios-preprod (keyless)' };

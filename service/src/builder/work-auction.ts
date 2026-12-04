@@ -16,6 +16,7 @@ import { Constr, Data } from 'lucid-cardano';
 import type { Lucid, UTxO } from 'lucid-cardano';
 import type { UltraLifeConfig } from '../types/index.js';
 import type { UltraLifeIndexer } from '../indexer/index.js';
+import { chainProviderReady } from '../chain/config.js';
 
 export type WorkAuctionAction =
   | 'post_job'
@@ -217,11 +218,11 @@ function contractsOf(ctx: WorkAuctionCtx) {
   return ctx.config.contracts;
 }
 
-function blockfrostKey(ctx: WorkAuctionCtx): string {
-  return String(
+function providerConfigKey(ctx: WorkAuctionCtx): string | undefined {
+  return (
     (ctx.config as { blockfrostApiKey?: string }).blockfrostApiKey ||
-      process.env.BLOCKFROST_API_KEY ||
-      ''
+    process.env.BLOCKFROST_API_KEY ||
+    undefined
   );
 }
 
@@ -246,12 +247,12 @@ async function lookupPnftLevel(
     return {
       level: null,
       missing:
-        'on-chain pNFT level via indexer/Blockfrost (will not trust caller-supplied level or invent Standard/DNA)',
+        'on-chain pNFT level via indexer/chain provider (will not trust caller-supplied level or invent Standard/DNA)',
     };
   }
   return {
     level: null,
-    missing: 'on-chain pNFT level (indexer/Blockfrost). Will not assume Standard or invent DNA.',
+    missing: 'on-chain pNFT level (indexer/chain provider). Will not assume Standard or invent DNA.',
   };
 }
 
@@ -261,12 +262,11 @@ function collectBaseMissing(ctx: WorkAuctionCtx, action: string): string[] {
   if (net === 'mainnet') {
     missing.push('Refusing mainnet. Work auction MCP is preprod only.');
   }
-  const key = blockfrostKey(ctx);
-  if (!key || key.includes('your_blockfrost')) {
-    missing.push('BLOCKFROST_API_KEY (preprod project)');
+  if (!chainProviderReady(providerConfigKey(ctx))) {
+    missing.push('CHAIN_PROVIDER=blockfrost requires BLOCKFROST_API_KEY (default Koios needs no key)');
   }
   if (!ctx.lucid) {
-    missing.push('Transaction builder not initialized (Lucid + preprod Blockfrost)');
+    missing.push('Transaction builder not initialized (Lucid + preprod chain provider)');
   }
   const scriptAddr = workAuctionScriptAddress(ctx);
   if (!scriptAddr || scriptAddr.includes('TODO')) {

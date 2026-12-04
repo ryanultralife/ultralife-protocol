@@ -7,7 +7,6 @@
 
 import {
   Lucid,
-  Blockfrost,
   Data,
   fromText,
   toHex,
@@ -17,6 +16,7 @@ import {
   Constr,
   Address,
 } from 'lucid-cardano';
+import { createLucidCardanoProvider } from '../chain/lucid-providers.js';
 import type {
   UltraLifeConfig,
   PnftDatum,
@@ -184,10 +184,7 @@ export class UltraLifeTxBuilder {
 
   async initialize(): Promise<void> {
     this.lucid = await Lucid.new(
-      new Blockfrost(
-        `https://cardano-${this.config.network}.blockfrost.io/api`,
-        this.config.blockfrostApiKey
-      ),
+      createLucidCardanoProvider(this.config.network, this.config.blockfrostApiKey),
       this.config.network === 'mainnet' ? 'Mainnet' : 'Preprod'
     );
     console.log('Transaction builder initialized');

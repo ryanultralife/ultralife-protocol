@@ -113,7 +113,7 @@ Built on Cardano eUTxO • 35 Aiken Validators • LLM Interface • Users trans
 
 | Component | Purpose |
 |-----------|---------|
-| Indexer | Read chain state via Blockfrost |
+| Indexer | Read chain state via Koios (default; provider abstraction) |
 | Builder | Construct unsigned transactions |
 | MCP Server | 31 tools for LLM interaction |
 

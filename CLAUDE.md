@@ -98,7 +98,7 @@ ultralife-protocol/
 │   └── fee_pool.ak             ← Hydra fees (existing)
 │
 ├── service/                     ← MCP service (existing)
-│   ├── indexer/                 ← Read chain state via Blockfrost
+│   ├── indexer/                 ← Read chain state via Koios (default)
 │   ├── builder/                 ← Construct unsigned transactions
 │   └── mcp/                    ← 31+ tools for LLM interaction
 │
@@ -182,7 +182,7 @@ The invisible interface philosophy (no app, no UI, just conversation) extends to
 ### Existing
 - **Smart Contracts**: Aiken (28 validators, Cardano)
 - **MCP Service**: Node.js (indexer + builder + 31 tools)
-- **Chain Interaction**: Blockfrost API
+- **Chain Interaction**: Koios API by default (CHAIN_PROVIDER=koios; Blockfrost optional fallback until 2026-12-30)
 
 ### New (Waveform Identity)
 - **Mobile**: React Native + Expo (iOS + Android)

@@ -1,6 +1,6 @@
 /**
  * Dual-stack unification.
- * `service/` MCP (Lucid / Blockfrost, unsigned CBOR) and this node (WASM CEK demo)
+ * `service/` MCP (Lucid / Koios by default, unsigned CBOR) and this node (WASM CEK demo)
  * expose one name surface. Incoming MCP names resolve here.
  */
 export const TOOL_ALIASES: Record<string, string> = {

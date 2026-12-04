@@ -12,6 +12,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { createMeshProvider, hasChainProvider } from './lib/chain-provider.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -38,14 +39,14 @@ const CONFIG = {
 
 async function main() {
   const { safeReadJson, formatAda } = await import('./utils.mjs');
-  const { BlockfrostProvider, MeshWallet } = await import('@meshsdk/core');
+  const { MeshWallet } = await import('@meshsdk/core');
 
-  if (!CONFIG.blockfrostKey || !CONFIG.walletMnemonic) {
+  if (!hasChainProvider() || !CONFIG.walletMnemonic) {
     console.error('❌ Missing configuration');
     process.exit(1);
   }
 
-  const provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+  const provider = await createMeshProvider();
   const wallet = new MeshWallet({
     networkId: CONFIG.network === 'mainnet' ? 1 : 0,
     fetcher: provider,

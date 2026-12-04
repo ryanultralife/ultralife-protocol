@@ -6,11 +6,10 @@
  *
  * Prerequisites:
  * - Aiken CLI installed (aiken --version)
- * - Blockfrost API key
+ * - Chain provider: Koios by default (keyless); Blockfrost only if CHAIN_PROVIDER=blockfrost
  * - Funded wallet (500+ ADA for full deployment)
  *
  * Usage:
- *   export BLOCKFROST_API_KEY=your_key
  *   export DEPLOYER_SEED="24 word mnemonic"
  *   export NETWORK=preprod
  *   npm run deploy-scripts
@@ -18,11 +17,12 @@
 
 import {
   Lucid,
-  Blockfrost,
   validatorToAddress,
   mintingPolicyToId,
   applyDoubleCborEncoding,
 } from '@lucid-evolution/lucid';
+import { createEvolutionProvider } from '../chain/lucid-providers.js';
+import { chainProviderReady, getChainProviderName } from '../chain/config.js';
 import type { Script, Network, LucidEvolution } from '@lucid-evolution/lucid';
 import { execSync, spawnSync } from 'child_process';
 import * as fs from 'fs';
@@ -38,13 +38,12 @@ const __dirname = path.dirname(__filename);
 // =============================================================================
 
 const NETWORK = process.env.NETWORK || 'preprod';
-const BLOCKFROST_KEY = process.env.BLOCKFROST_API_KEY;
+const BLOCKFROST_KEY = process.env.BLOCKFROST_API_KEY; // only used when CHAIN_PROVIDER=blockfrost
 const DEPLOYER_SEED = process.env.DEPLOYER_SEED; // 24-word mnemonic
 const DRY_RUN = process.env.DRY_RUN === 'true'; // Set to simulate without submitting
 
-if (!BLOCKFROST_KEY) {
-  console.error('ERROR: BLOCKFROST_API_KEY required');
-  console.error('Get one at: https://blockfrost.io');
+if (!chainProviderReady(BLOCKFROST_KEY)) {
+  console.error('ERROR: CHAIN_PROVIDER=blockfrost requires BLOCKFROST_API_KEY (default CHAIN_PROVIDER=koios needs no key)');
   process.exit(1);
 }
 
@@ -57,7 +56,7 @@ if (!DEPLOYER_SEED) {
 // Guard against pasting the runbook placeholders (e.g. "<your real key>").
 // Without this, a bogus key just makes Blockfrost return an HTML error page and
 // the failure surfaces as a cryptic "Unexpected token '<' ... is not valid JSON".
-if (/[<>]/.test(BLOCKFROST_KEY)) {
+if (BLOCKFROST_KEY && /[<>]/.test(BLOCKFROST_KEY)) {
   console.error('ERROR: BLOCKFROST_API_KEY still contains placeholder characters (< or >).');
   console.error(`  Got: ${BLOCKFROST_KEY}`);
   console.error('  Paste your REAL preprod project key from https://blockfrost.io (e.g. preprodXXXXXXXX...).');
@@ -68,7 +67,7 @@ if (/[<>]/.test(DEPLOYER_SEED)) {
   console.error('  Paste your REAL 24-word mnemonic (a funded preprod wallet, ~500 tADA).');
   process.exit(1);
 }
-if (!BLOCKFROST_KEY.toLowerCase().startsWith(NETWORK.toLowerCase())) {
+if (BLOCKFROST_KEY && !BLOCKFROST_KEY.toLowerCase().startsWith(NETWORK.toLowerCase())) {
   console.warn(`WARNING: BLOCKFROST_API_KEY does not start with "${NETWORK}" — make sure it's a ${NETWORK} project key, not mainnet/preview.`);
 }
 
@@ -337,7 +336,9 @@ function generateConfig(
   envContent += `# Generated: ${new Date().toISOString()}\n\n`;
 
   envContent += `NETWORK=${NETWORK}\n`;
-  envContent += `BLOCKFROST_API_KEY=${BLOCKFROST_KEY}\n\n`;
+  envContent += `CHAIN_PROVIDER=${getChainProviderName()}\n`;
+  if (BLOCKFROST_KEY) envContent += `BLOCKFROST_API_KEY=${BLOCKFROST_KEY}\n`;
+  envContent += `\n`;
 
   // Policy IDs
   for (const [name, policyId] of policyIds) {
@@ -448,10 +449,7 @@ async function main(): Promise<void> {
   // Initialize Lucid
   console.log('Initializing Lucid...');
   const lucid = await Lucid(
-    new Blockfrost(
-      `https://cardano-${NETWORK}.blockfrost.io/api`,
-      BLOCKFROST_KEY!
-    ),
+    createEvolutionProvider(NETWORK as 'mainnet' | 'preprod' | 'preview'),
     LUCID_NETWORK
   );
 

@@ -20,7 +20,7 @@ CORS is open. Session isolation: header `X-UltraLife-Session`.
 - This file and `AGENTS.md` at repo root.
 - `docs/LLM_AGENT_GUIDE.md` — conversation examples and CLI.
 - `llms.txt` — machine-first copy of the same rules.
-- `service/` — production MCP against Blockfrost / preprod.
+- `service/` — production MCP against Koios (default) / preprod.
 
 ## Operating rules for inbound agents
 

@@ -7,7 +7,8 @@
  */
 
 import 'dotenv/config';
-import { MeshWallet, BlockfrostProvider } from '@meshsdk/core';
+import { MeshWallet } from '@meshsdk/core';
+import { createMeshProvider, hasChainProvider } from './lib/chain-provider.mjs';
 
 // ============================================================================
 // Configuration
@@ -29,8 +30,8 @@ async function main() {
   console.log('='.repeat(70) + '\n');
 
   // Validate config
-  if (!CONFIG.blockfrostKey) {
-    console.error('❌ Missing BLOCKFROST_API_KEY in .env');
+  if (!hasChainProvider()) {
+    console.error('❌ Chain provider not configured (CHAIN_PROVIDER=blockfrost needs BLOCKFROST_API_KEY; default Koios needs no key)');
     process.exit(1);
   }
 
@@ -44,7 +45,7 @@ async function main() {
   console.log('');
 
   // Initialize provider and wallet
-  const provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+  const provider = await createMeshProvider();
 
   const wallet = new MeshWallet({
     networkId: CONFIG.network === 'mainnet' ? 1 : 0,
@@ -82,7 +83,7 @@ async function main() {
     console.log(`💰 Balance: ${adaBalance.toLocaleString()} ADA`);
     console.log(`   (${utxos.length} UTxO${utxos.length !== 1 ? 's' : ''})`);
   } catch (err) {
-    console.log('💰 Balance: Unable to fetch (check Blockfrost key)');
+    console.log('💰 Balance: Unable to fetch (check chain provider / network)');
   }
 
   console.log('');

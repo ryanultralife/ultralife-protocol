@@ -8,6 +8,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { createMeshProvider } from './lib/chain-provider.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -26,7 +27,7 @@ fixLibsodiumESM();
 
 async function main() {
   const { atomicWriteSync, safeReadJson } = await import('./utils.mjs');
-  const { BlockfrostProvider, MeshWallet } = await import('@meshsdk/core');
+  const { MeshWallet } = await import('@meshsdk/core');
 
   const deploymentPath = path.join(__dirname, 'deployment.json');
   const deployment = safeReadJson(deploymentPath, {});
@@ -38,7 +39,7 @@ async function main() {
     process.exit(1);
   }
 
-  const provider = new BlockfrostProvider(process.env.BLOCKFROST_API_KEY);
+  const provider = await createMeshProvider();
   const wallet = new MeshWallet({
     networkId: 0, // preprod
     fetcher: provider,

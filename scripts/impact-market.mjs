@@ -22,6 +22,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { createMeshProvider, hasChainProvider } from './lib/chain-provider.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -313,10 +314,10 @@ async function getUserContext(deployment, args, userIdx) {
   }
 
   // Try main wallet
-  if (CONFIG.walletMnemonic && CONFIG.blockfrostKey) {
+  if (CONFIG.walletMnemonic && hasChainProvider()) {
     try {
-      const { BlockfrostProvider, MeshWallet } = await import('@meshsdk/core');
-      const provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+      const { MeshWallet } = await import('@meshsdk/core');
+      const provider = await createMeshProvider();
       const wallet = new MeshWallet({
         networkId: CONFIG.network === 'mainnet' ? 1 : 0,
         fetcher: provider,

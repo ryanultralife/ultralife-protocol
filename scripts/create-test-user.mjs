@@ -15,6 +15,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { createMeshProvider } from './lib/chain-provider.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -64,7 +65,7 @@ async function main() {
   const listIdx = args.indexOf('--list');
 
   const { atomicWriteSync, safeReadJson } = await import('./utils.mjs');
-  const { MeshWallet, BlockfrostProvider } = await import('@meshsdk/core');
+  const { MeshWallet } = await import('@meshsdk/core');
   const bip39 = await import('bip39');
 
   // Load deployment
@@ -98,7 +99,7 @@ async function main() {
   log.info(`Generated 24-word BIP39 mnemonic (${mnemonicWords.length} words)`);
 
   // Initialize wallet with generated mnemonic
-  const provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+  const provider = await createMeshProvider();
   const wallet = new MeshWallet({
     networkId: CONFIG.network === 'mainnet' ? 1 : 0,
     fetcher: provider,

@@ -21,6 +21,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { createMeshProvider } from './lib/chain-provider.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -237,7 +238,7 @@ async function main() {
   const urgentIdx = args.indexOf('--urgent');
 
   const { atomicWriteSync, safeReadJson } = await import('./utils.mjs');
-  const { BlockfrostProvider, MeshWallet } = await import('@meshsdk/core');
+  const { MeshWallet } = await import('@meshsdk/core');
 
   // Load deployment state
   const deployment = safeReadJson(CONFIG.deploymentPath, {});
@@ -285,7 +286,7 @@ async function main() {
       log.error('Missing WALLET_SEED_PHRASE in .env (or use --user <name>)');
       process.exit(1);
     }
-    const provider = new BlockfrostProvider(CONFIG.blockfrostKey);
+    const provider = await createMeshProvider();
     const wallet = new MeshWallet({
       networkId: CONFIG.network === 'mainnet' ? 1 : 0,
       fetcher: provider,

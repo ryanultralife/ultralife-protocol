@@ -3,7 +3,7 @@
  * UltraLife Protocol — Testnet Setup
  *
  * Interactive setup for testing on preprod:
- * 1. Validates or prompts for Blockfrost API key
+ * 1. Checks the chain provider (Koios by default, keyless)
  * 2. Generates a new wallet or uses existing seed phrase
  * 3. Checks balance and shows faucet link if needed
  * 4. Creates/updates .env file
@@ -11,13 +11,12 @@
  * Usage:
  *   node setup-testnet.mjs
  *   node setup-testnet.mjs --generate-wallet
- *   node setup-testnet.mjs --blockfrost-key YOUR_KEY
  */
 
 import {
-  BlockfrostProvider,
   MeshWallet,
 } from '@meshsdk/core';
+import { createMeshProvider, getChainProviderName } from './lib/chain-provider.mjs';
 import fs from 'fs';
 import path from 'path';
 import readline from 'readline';
@@ -99,21 +98,6 @@ async function getWalletFromMnemonic(mnemonic) {
 }
 
 // =============================================================================
-// BLOCKFROST VALIDATION
-// =============================================================================
-
-async function validateBlockfrostKey(apiKey) {
-  try {
-    const provider = new BlockfrostProvider(apiKey);
-    // Try to fetch something to validate the key
-    await provider.fetchProtocolParameters();
-    return { valid: true, provider };
-  } catch (error) {
-    return { valid: false, error: error.message };
-  }
-}
-
-// =============================================================================
 // ENV FILE MANAGEMENT
 // =============================================================================
 
@@ -136,7 +120,22 @@ function readEnvFile() {
 }
 
 function writeEnvFile(env) {
-  const lines = Object.entries(env).map(([key, value]) => `${key}=${value}`);
+  // Rewrite only the keys this wizard manages so comments and unrelated settings
+  // already in .env (e.g. IPFS options) are kept.
+  const original = fs.existsSync(ENV_PATH) ? fs.readFileSync(ENV_PATH, 'utf8').split('\n') : [];
+  const remaining = { ...env };
+  const lines = original.map((line) => {
+    const match = line.match(/^([^=#\s][^=]*)=(.*)$/);
+    if (match && Object.prototype.hasOwnProperty.call(remaining, match[1])) {
+      const key = match[1];
+      const value = remaining[key];
+      delete remaining[key];
+      return `${key}=${value}`;
+    }
+    return line;
+  });
+  while (lines.length && lines[lines.length - 1] === '') lines.pop();
+  for (const [key, value] of Object.entries(remaining)) lines.push(`${key}=${value}`);
   fs.writeFileSync(ENV_PATH, lines.join('\n') + '\n');
 }
 
@@ -157,58 +156,29 @@ async function main() {
   // Parse arguments
   const args = process.argv.slice(2);
   const generateNew = args.includes('--generate-wallet');
-  const keyArg = args.find((a, i) => args[i - 1] === '--blockfrost-key');
 
   // Load existing env
   let env = readEnvFile();
   env.NETWORK = 'preprod';
 
   // =========================================================================
-  // STEP 1: Blockfrost API Key
+  // STEP 1: Chain provider (Koios by default, keyless)
   // =========================================================================
-  log.step(1, 'Blockfrost API Key');
+  log.step(1, 'Chain Provider');
 
-  let blockfrostKey = keyArg || env.BLOCKFROST_API_KEY || process.env.BLOCKFROST_API_KEY;
-
-  if (blockfrostKey) {
-    log.info(`Found existing key: ${blockfrostKey.slice(0, 12)}...`);
-    const { valid, error } = await validateBlockfrostKey(blockfrostKey);
-
-    if (valid) {
-      log.success('Blockfrost key is valid!');
-    } else {
-      log.error(`Key validation failed: ${error}`);
-      blockfrostKey = null;
-    }
+  // Koios is the default and needs no key. Blockfrost is an optional fallback
+  // (CHAIN_PROVIDER=blockfrost + BLOCKFROST_API_KEY); Blockfrost preprod closes 2026-12-30.
+  const providerName = getChainProviderName();
+  let provider;
+  try {
+    provider = await createMeshProvider();
+    const tip = await provider.fetchBlockchainTip();
+    log.success(`Chain provider "${provider.chainProviderName}" reachable (tip slot ${tip.slot}, epoch ${tip.epoch})`);
+  } catch (error) {
+    log.error(`Chain provider "${providerName}" check failed: ${error.message}`);
+    process.exit(1);
   }
-
-  if (!blockfrostKey) {
-    console.log(`
-To get a free Blockfrost API key:
-  1. Go to https://blockfrost.io
-  2. Sign up / Log in
-  3. Create a new project
-  4. Select "Cardano preprod" network
-  5. Copy the API key (starts with "preprod")
-`);
-
-    blockfrostKey = await prompt('Enter your Blockfrost preprod API key: ');
-
-    if (!blockfrostKey || !blockfrostKey.startsWith('preprod')) {
-      log.error('Invalid key format. Preprod keys should start with "preprod"');
-      process.exit(1);
-    }
-
-    const { valid, error } = await validateBlockfrostKey(blockfrostKey);
-    if (!valid) {
-      log.error(`Key validation failed: ${error}`);
-      process.exit(1);
-    }
-
-    log.success('Blockfrost key validated!');
-  }
-
-  env.BLOCKFROST_API_KEY = blockfrostKey;
+  env.CHAIN_PROVIDER = providerName;
 
   // =========================================================================
   // STEP 2: Wallet Setup
@@ -276,7 +246,6 @@ ${mnemonic.map((w, i) => `║  ${(i + 1).toString().padStart(2)}. ${w.padEnd(12)
   // =========================================================================
   log.step(3, 'Wallet Funding');
 
-  const provider = new BlockfrostProvider(blockfrostKey);
   let balance = 0n;
 
   try {
@@ -324,7 +293,7 @@ Your wallet needs test ADA. Get some from the faucet:
 ║                    ✅ SETUP COMPLETE!                         ║
 ╠═══════════════════════════════════════════════════════════════╣
 ║  Network:     preprod                                         ║
-║  Blockfrost:  ${blockfrostKey.slice(0, 20)}...${' '.repeat(24)}║
+║  Provider:    ${String(provider.chainProviderName).padEnd(46)}║
 ║  Address:     ${walletAddress.slice(0, 40)}...    ║
 ║  Balance:     ${formatAda(balance).padEnd(48)}║
 ╚═══════════════════════════════════════════════════════════════╝
