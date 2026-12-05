@@ -12,7 +12,7 @@
 import type { Express, Request, Response } from 'express';
 import { createEvolutionProvider } from '../chain/lucid-providers.js';
 import type { ProtocolParameters } from '@lucid-evolution/lucid';
-import { ComposableTxBuilder, CompositionBundles } from '../builder/composable.js';
+import { ComposableTxBuilder, CompositionBundles, MINT_PNFT_RETIRED_MESSAGE } from '../builder/composable.js';
 import { UltraLifeIndexer } from '../indexer/index.js';
 import { TESTNET_CONFIG, findPlaceholdersForActions } from '../config.js';
 
@@ -105,6 +105,11 @@ export function registerBuildRoute(app: Express): void {
       // actually composes, rather than letting Lucid build against placeholder
       // (TODO) addresses. Derived from the action list, so it covers every
       // bundle — including ones added later.
+      if (actions.some((a) => a.type === 'mint_pnft')) {
+        return res.status(503).json({
+          error: `Bundle "${bundle}" includes the retired composed mint_pnft. ${MINT_PNFT_RETIRED_MESSAGE}`,
+        });
+      }
       const missing = findPlaceholdersForActions(TESTNET_CONFIG, actions.map((a) => a.type));
       if (missing.length) {
         return res.status(503).json({

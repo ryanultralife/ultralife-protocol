@@ -113,7 +113,7 @@ export class BlockfrostChainReadApi implements ChainReadApi {
     }
     this.api = new BlockFrostAPI({
       projectId: key,
-      network: config.network === 'mainnet' ? 'mainnet' : 'preprod',
+      network: config.network === 'mainnet' ? 'mainnet' : config.network === 'preview' ? 'preview' : 'preprod',
     });
     this.providerName = `blockfrost-${config.network}`;
   }

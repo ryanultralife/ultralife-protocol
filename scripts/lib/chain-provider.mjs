@@ -53,8 +53,25 @@ export function getChainProviderName() {
   return raw;
 }
 
+// KOIOS_API_TOKEN is sent as a Bearer header to the base URL, so an override must be
+// https (or a loopback http mirror for local development).
+export function validateKoiosOverride(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error('KOIOS_URL is not a valid URL');
+  }
+  const loopback = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && loopback)) {
+    throw new Error('KOIOS_URL must be https:// (http:// is allowed only for localhost)');
+  }
+  return url.replace(/\/+$/, '');
+}
+
 export function koiosBaseUrl(network = getNetwork()) {
-  if (process.env.KOIOS_URL) return process.env.KOIOS_URL.replace(/\/+$/, '');
+  const override = (process.env.KOIOS_URL || '').trim();
+  if (override) return validateKoiosOverride(override);
   return `https://${KOIOS_HOSTS[network]}.koios.rest/api/v1`;
 }
 
@@ -168,7 +185,13 @@ function extendMeshKoios(provider, koios) {
   // convert with Mesh's own Koios->Mesh mapping, and surface errors.
   const toMesh = (u, address) => provider.toUTxO({ ...u, asset_list: u.asset_list || [] }, u.address || address);
   provider.fetchAddressUTxOs = async (address, asset) => {
-    const rows = await koios.post('address_utxos', { _addresses: [address], _extended: true });
+    // Paged: Koios caps a response at 1000 rows; one call silently truncated big wallets.
+    const rows = [];
+    for (let offset = 0; ; offset += 1000) {
+      const page = await koios.post(`address_utxos?limit=1000&offset=${offset}`, { _addresses: [address], _extended: true });
+      rows.push(...page);
+      if (page.length < 1000) break;
+    }
     const utxos = rows.map((u) => toMesh(u, address));
     return asset ? utxos.filter((x) => x.output.amount.some((a) => a.unit === asset)) : utxos;
   };
@@ -213,7 +236,17 @@ export async function createMeshProvider(opts = {}) {
   }
 
   const token = koiosToken();
-  const base = koiosBaseUrl(network);
-  const provider = token ? new M.KoiosProvider(base, token) : new M.KoiosProvider(KOIOS_HOSTS[network], undefined);
+  const override = (process.env.KOIOS_URL || '').trim();
+  let provider;
+  if (token || override) {
+    // URL form (honours KOIOS_URL; Mesh labels this "api", which only affects $handle lookups).
+    provider = new M.KoiosProvider(koiosBaseUrl(network), token);
+    // Mesh sends "Bearer undefined" when no token is given; drop the header.
+    if (!token) {
+      try { delete provider._axiosInstance.defaults.headers.common.Authorization; delete provider._axiosInstance.defaults.headers.Authorization; } catch { /* best effort */ }
+    }
+  } else {
+    provider = new M.KoiosProvider(KOIOS_HOSTS[network], undefined);
+  }
   return extendMeshKoios(provider, new KoiosRest(network));
 }

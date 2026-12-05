@@ -17,6 +17,8 @@ import {
   Constr,
 } from '@lucid-evolution/lucid';
 import { createEvolutionProvider } from '../chain/lucid-providers.js';
+import { withReferenceScripts } from '../chain/reference-scripts.js';
+import { generateId } from './ids.js';
 import type {
   LucidEvolution,
   UTxO,
@@ -233,6 +235,10 @@ interface PlannedMint {
 // COMPOSABLE TRANSACTION BUILDER
 // =============================================================================
 
+export const MINT_PNFT_RETIRED_MESSAGE =
+  'composed mint_pnft is retired: it does not match the pnft.ak MintBasic validator. ' +
+  'Use build_mint_pnft (UltraLifeTxBuilder.buildMintPnft), which builds MintBasic from a one-shot seed UTxO.';
+
 export class ComposableTxBuilder {
   private actions: TxAction[] = [];
   private lucid: LucidEvolution | null = null;
@@ -283,13 +289,17 @@ export class ComposableTxBuilder {
   // CHAINABLE ACTION METHODS
   // ===========================================================================
 
-  addMintPnft(params: MintPnftParams): this {
-    this.actions.push({
-      id: this.generateActionId('mint_pnft'),
-      action: { type: 'mint_pnft', params },
-      priority: 10, // Minting should happen early
-    });
-    return this;
+  /**
+   * RETIRED. The composable mint construction did not match validators/pnft.ak
+   * (MintBasic { owner, seed }, seed-derived asset name, pNFT paid to the owner's
+   * own key address, Basic datum): it minted level Standard from a caller-supplied
+   * DNA hash with no oracle attestation, used a non-seed asset name, paid the
+   * pNFT to pnft_spend, and passed a non-hex id to fromHex. It is disabled so it
+   * cannot become a live mint path. Use UltraLifeTxBuilder.buildMintPnft
+   * (MCP: build_mint_pnft), which builds the validator's MintBasic.
+   */
+  addMintPnft(_params: MintPnftParams): this {
+    throw new Error(MINT_PNFT_RETIRED_MESSAGE);
   }
 
   addCreateOffering(params: CreateOfferingParams): this {
@@ -470,12 +480,10 @@ export class ComposableTxBuilder {
     // Fetch all reference scripts
     const refScriptUtxos: UTxO[] = [];
     for (const scriptName of requiredRefScripts) {
-      try {
-        const refUtxo = await this.getRefScriptUtxo(scriptName as keyof UltraLifeConfig['referenceScripts']);
-        refScriptUtxos.push(refUtxo);
-      } catch {
-        // Reference script not found - might be on different network
-      }
+      // Fail loudly: building without a required reference script silently
+      // produces a tx that fails evaluation or is far larger than planned.
+      const refUtxo = await this.getRefScriptUtxo(scriptName as keyof UltraLifeConfig['referenceScripts']);
+      refScriptUtxos.push(refUtxo);
     }
     if (refScriptUtxos.length > 0) {
       optimizations.push(`Using ${refScriptUtxos.length} reference scripts to reduce tx size`);
@@ -610,53 +618,8 @@ export class ComposableTxBuilder {
 
     switch (action.action.type) {
       case 'mint_pnft': {
-        const params = action.action.params;
-        const pnftId = this.generateId('pnft');
-        const assetName = fromText(pnftId);
-        const currentSlot = BigInt(Math.floor(Date.now() / 1000));
-
-        // Build datum
-        const datum = Data.to(new Constr(0, [
-          fromHex(pnftId),
-          fromHex(this.addressToKeyHash(params.userAddress)),
-          new Constr(2, []), // Standard level
-          new Constr(1, []), // bioregion = None
-          new Constr(0, [fromHex(params.dnaHash)]),
-          new Constr(1, []), // guardian = None
-          new Constr(1, []), // ward_since = None
-          currentSlot,
-          new Constr(1, []), // upgraded_at = None
-          new Constr(1, []), // consumer_impacts = None
-          0n,
-        ]) as unknown as Data);
-
-        const redeemer = Data.to(new Constr(0, [
-          fromHex(params.dnaHash),
-          fromHex(params.verificationProof),
-        ]) as unknown as Data);
-
-        mints.push({
-          policyId: this.config.contracts.pnft_policy,
-          assetName,
-          quantity: 1n,
-          redeemer,
-          scriptRef: 'pnft_mint',
-        });
-
-        outputs.push({
-          address: this.config.contracts.pnft_spend,
-          assets: { [this.config.contracts.pnft_policy + assetName]: 1n, lovelace: 2_000_000n },
-          datum,
-        });
-
-        // Bootstrap grant
-        outputs.push({
-          address: params.userAddress,
-          assets: { [this.config.contracts.token_policy]: 50_000_000n },
-        });
-
-        refScripts.push('pnft_mint');
-        break;
+        // addMintPnft() already refuses; guard queued actions too.
+        throw new Error(MINT_PNFT_RETIRED_MESSAGE);
       }
 
       case 'create_offering': {
@@ -664,7 +627,7 @@ export class ComposableTxBuilder {
         const offeringId = this.generateId('offering');
 
         const datum = Data.to(new Constr(0, [
-          fromHex(offeringId),
+          fromText(offeringId),
           fromHex(params.offererPnft),
           this.encodeCategoryRef(params.category),
           this.encodeWhatOffered(params.what),
@@ -749,7 +712,7 @@ export class ComposableTxBuilder {
         );
 
         const bucketConfig = new Constr(0, [
-          fromHex(bucketId),
+          fromText(bucketId),
           fromText(params.name),
           config.allocation,
           this.encodePeriod(config.period),
@@ -817,7 +780,7 @@ export class ComposableTxBuilder {
         const recordId = this.generateId('impact');
 
         const impactDatum = Data.to(new Constr(0, [
-          fromHex(recordId),
+          fromText(recordId),
           fromHex('00'), // agreement_id placeholder
           fromHex(params.actorPnft),
           params.compoundFlows.map(flow => new Constr(0, [
@@ -854,27 +817,13 @@ export class ComposableTxBuilder {
       }
 
       case 'create_collective': {
-        const params = action.action.params;
-        const collectiveId = this.generateId('collective');
-
-        const datum = Data.to(new Constr(0, [
-          fromHex(collectiveId),
-          fromText(params.name),
-          [fromHex(params.founderPnft)],
-          [],
-          fromHex(params.governanceRules),
-          fromHex(`treasury_${collectiveId}`),
-          fromHex(params.bioregion),
-        ]) as unknown as Data);
-
-        outputs.push({
-          address: this.config.contracts.collective,
-          assets: { lovelace: 2_000_000n },
-          datum,
-        });
-
-        refScripts.push('collective');
-        break;
+        // The datum's treasury field needs a real treasury script address/hash.
+        // The old code fed the string `treasury_<id>` to fromHex (always threw).
+        // No treasury script is deployed, so fail loudly rather than write a
+        // bogus value on-chain.
+        throw new Error(
+          'create_collective is not available: no real treasury script is wired yet (was a placeholder string).'
+        );
       }
 
       // Additional action types can be implemented similarly
@@ -1001,9 +950,7 @@ export class ComposableTxBuilder {
   // ===========================================================================
 
   private generateId(prefix: string): string {
-    const timestamp = Date.now().toString(16);
-    const random = Math.random().toString(16).slice(2, 10);
-    return `${prefix}_${timestamp}${random}`;
+    return generateId(prefix);
   }
 
   private addressToKeyHash(address: string): string {
@@ -1013,6 +960,12 @@ export class ComposableTxBuilder {
   private async getRefScriptUtxo(scriptName: keyof UltraLifeConfig['referenceScripts']): Promise<UTxO> {
     const ref = this.config.referenceScripts[scriptName];
     if (!this.lucid) throw new Error('Builder not initialized');
+    if (!ref || !ref.txHash || ref.txHash === 'TODO') {
+      throw new Error(
+        `Reference script "${String(scriptName)}" is not deployed (placeholder out-ref). ` +
+          `Set REF_SCRIPT_${String(scriptName).toUpperCase()}=<txhash>#<index> or provide deployment.json.`
+      );
+    }
 
     const utxos = await this.lucid.utxosByOutRef([{
       txHash: ref.txHash,
@@ -1023,7 +976,10 @@ export class ComposableTxBuilder {
       throw new Error(`Reference script not found: ${scriptName}`);
     }
 
-    return utxos[0];
+    // Lucid-Evolution's Koios utxosByOutRef (via /tx_info) drops reference-script
+    // bytes; recover them from /utxo_info so readFrom registers the V3 script.
+    const [withRef] = await withReferenceScripts([utxos[0]]);
+    return withRef;
   }
 
   private getBucketConfigFromTemplate(

@@ -43,8 +43,12 @@ export async function withReferenceScripts(utxos: UTxO[]): Promise<UTxO[]> {
     rows = await new KoiosRest().utxoInfo(
       missing.map((u) => ({ txHash: u.txHash, outputIndex: u.outputIndex }))
     );
-  } catch {
-    // Leave the UTxOs as the provider returned them.
+  } catch (e) {
+    // Leave the UTxOs as the provider returned them, but say why: a later
+    // MISSING_POLICY otherwise has no visible cause.
+    console.warn(
+      `[chain] Koios /utxo_info failed; reference-script bytes not recovered: ${e instanceof Error ? e.message : String(e)}`
+    );
     return utxos;
   }
   return utxos.map((u) => {
