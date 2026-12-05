@@ -103,6 +103,7 @@ export class KoiosRest {
 
   async tip(): Promise<KoiosTip> {
     const [t] = await this.get<KoiosTip[]>('tip');
+    if (!t) throw new Error('Koios /tip returned no rows');
     return t;
   }
 
@@ -158,14 +159,23 @@ export class KoiosRest {
 
   /** Unspent outputs holding a unit, with the holding address (Koios asset_utxos). */
   async assetUtxos(policyId: string, assetNameHex: string): Promise<KoiosUtxo[]> {
-    return this.post<KoiosUtxo[]>('asset_utxos', {
-      _asset_list: [[policyId, assetNameHex]],
-      _extended: true,
-    });
+    // Paged: Koios caps a response at 1000 rows, so a single call silently
+    // truncated popular units.
+    const out: KoiosUtxo[] = [];
+    for (let offset = 0; ; offset += PAGE) {
+      const page = await this.post<KoiosUtxo[]>(`asset_utxos?limit=${PAGE}&offset=${offset}`, {
+        _asset_list: [[policyId, assetNameHex]],
+        _extended: true,
+      });
+      out.push(...page);
+      if (page.length < PAGE) break;
+    }
+    return out;
   }
 
   /** All assets minted under a policy (Koios policy_asset_list). */
   async policyAssets(policyId: string): Promise<Array<{ asset_name: string; fingerprint?: string }>> {
+    if (!/^[0-9a-fA-F]{56}$/.test(policyId)) throw new Error('policyId must be 28-byte hex');
     const out: Array<{ asset_name: string; fingerprint?: string }> = [];
     for (let offset = 0; ; offset += PAGE) {
       const page = await this.get<Array<{ asset_name: string; fingerprint?: string }>>(

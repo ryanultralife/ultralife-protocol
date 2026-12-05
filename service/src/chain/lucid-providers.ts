@@ -13,7 +13,9 @@ import type { Provider as EvolutionProvider } from '@lucid-evolution/lucid';
 import { blockfrostKey, CardanoNetwork, getChainProviderName, koiosBaseUrl, koiosToken } from './config.js';
 
 function blockfrostUrl(network: CardanoNetwork): string {
-  return `https://cardano-${network}.blockfrost.io/api`;
+  // Lucid-Evolution appends paths (/epochs/latest/parameters, ...) straight to this
+  // base, so it must include the API version.
+  return `https://cardano-${network}.blockfrost.io/api/v0`;
 }
 
 /** Provider for @lucid-evolution builders. */

@@ -35,9 +35,27 @@ export function getChainProviderName(): ChainProviderName {
   throw new Error(`Unknown CHAIN_PROVIDER "${raw}" (use koios | blockfrost)`);
 }
 
+/**
+ * KOIOS_API_TOKEN is sent as a Bearer header to whatever base URL is used, so an
+ * override must be https (or a loopback http mirror for local development).
+ */
+export function validateKoiosOverride(url: string): string {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error('KOIOS_URL is not a valid URL');
+  }
+  const loopback = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && loopback)) {
+    throw new Error('KOIOS_URL must be https:// (http:// is allowed only for localhost)');
+  }
+  return url.replace(/\/+$/, '');
+}
+
 export function koiosBaseUrl(network: CardanoNetwork = getNetwork()): string {
   const override = (process.env.KOIOS_URL || '').trim();
-  if (override) return override.replace(/\/+$/, '');
+  if (override) return validateKoiosOverride(override);
   return `https://${KOIOS_HOSTS[network]}.koios.rest/api/v1`;
 }
 

@@ -21,6 +21,8 @@ import type {
 import { asUnsignedTx, type UnsignedBuildResult } from './unsigned-tx.js';
 import { createEvolutionProvider } from '../chain/lucid-providers.js';
 import { withReferenceScripts } from '../chain/reference-scripts.js';
+import { assertDeployedForActions } from '../config.js';
+import { generateId, sha256Hex } from './ids.js';
 import type {
   UltraLifeConfig,
   PnftDatum,
@@ -238,6 +240,10 @@ export class UltraLifeTxBuilder {
       );
     }
 
+    // Fail loudly (naming every missing key) if the applied pnft policy or its
+    // reference script are still placeholders. Never substitutes a value.
+    assertDeployedForActions(this.config, ['mint_pnft_basic']);
+
     const policyId = this.config.contracts.pnft_policy;
     const owner = this.addressToKeyHash(params.userAddress);
 
@@ -407,7 +413,7 @@ export class UltraLifeTxBuilder {
 
     // Build datum using Constr encoding
     const datum = Data.to(new Constr(0, [
-      fromHex(offeringId),                     // offering_id
+      fromText(offeringId),                    // offering_id (generated text id)
       fromHex(params.offererPnft),             // offerer
       this.encodeCategoryRef(params.category), // category
       this.encodeWhatOffered(params.what),     // what
@@ -470,7 +476,7 @@ export class UltraLifeTxBuilder {
 
     // Build agreement datum using Constr encoding
     const agreementDatum = Data.to(new Constr(0, [
-      fromHex(agreementId),                    // agreement_id
+      fromText(agreementId),                   // agreement_id (generated text id)
       fromHex(offering.offerer),               // party_a
       fromHex(params.accepterPnft),            // party_b
       fromHex(params.offeringId),              // deliverable_hash
@@ -480,9 +486,9 @@ export class UltraLifeTxBuilder {
       [],                                      // expected_compounds (simplified)
       new Constr(0, []),                       // verification (SelfReported)
       new Constr(0, [                          // escrow (Some)
-        fromHex(agreementId),                  // escrow_id
+        fromText(agreementId),                 // escrow_id (generated text id)
         params.payment,                        // amount
-        fromHex(agreementId),                  // release_conditions_hash
+        fromText(agreementId),                 // release_conditions_hash (placeholder: generated text id)
       ]),
       new Constr(1, []),                       // status (Active)
       BigInt(Math.floor(Date.now() / 1000)),  // created_at
@@ -549,7 +555,7 @@ export class UltraLifeTxBuilder {
 
     // Build datum
     const datum = Data.to(new Constr(0, [
-      fromHex(collectiveId),
+      fromText(collectiveId),
       fromText(params.name),
       [fromHex(params.founderPnft)],
       [],
@@ -680,7 +686,7 @@ export class UltraLifeTxBuilder {
     // Create transaction record datum using Constr encoding
     const recordId = this.generateId('record');
     const recordDatum = Data.to(new Constr(0, [
-      fromHex(recordId),                       // record_id
+      fromText(recordId),                      // record_id (generated text id)
       fromHex(params.senderPnft),              // sender
       fromHex(params.recipientPnft),           // recipient
       params.amount,                           // amount
@@ -801,7 +807,7 @@ export class UltraLifeTxBuilder {
     // Build datum using Constr encoding
     const currentTime = BigInt(Math.floor(Date.now() / 1000));
     const bucketConfig = new Constr(0, [
-      fromHex(bucketId),                        // bucket_id
+      fromText(bucketId),                       // bucket_id (generated text id)
       fromText(params.name),                    // name_hash
       config.allocation,                        // allocation
       this.encodePeriod(config.period),         // period
@@ -1126,20 +1132,12 @@ export class UltraLifeTxBuilder {
   // ===========================================================================
 
   private generateId(prefix: string): string {
-    const timestamp = Date.now().toString(16);
-    const random = Math.random().toString(16).slice(2, 10);
-    return `${prefix}_${timestamp}${random}`;
+    return generateId(prefix);
   }
 
   private hashString(str: string): string {
-    // Simple hash for purpose strings - in production would use proper hashing
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      const char = str.charCodeAt(i);
-      hash = ((hash << 5) - hash) + char;
-      hash = hash & hash; // Convert to 32bit integer
-    }
-    return Math.abs(hash).toString(16).padStart(8, '0');
+    // SHA-256 (hex). Previously a 32-bit non-cryptographic hash.
+    return sha256Hex(str);
   }
 
   private addressToKeyHash(address: string): string {
@@ -1153,16 +1151,25 @@ export class UltraLifeTxBuilder {
     return cred.hash;
   }
 
-  private async generateTreasuryAddress(collectiveId: string): Promise<string> {
-    // Generate a treasury address for the collective
-    // In production, this would be a script address
-    return `treasury_${collectiveId}`;
+  private async generateTreasuryAddress(_collectiveId: string): Promise<string> {
+    // Placeholder removed: the old code returned the string `treasury_<id>`, which
+    // was then passed to fromHex (always threw). A collective needs a real
+    // treasury script address/hash; none is deployed, so fail loudly.
+    throw new Error(
+      'create_collective is not available: no real treasury script is wired yet (was a placeholder string).'
+    );
   }
 
   private async getRefScriptUtxo(scriptName: keyof UltraLifeConfig['referenceScripts']): Promise<UTxO> {
     const ref = this.config.referenceScripts[scriptName];
     if (!this.lucid) throw new Error('Builder not initialized');
-    
+    if (!ref || !ref.txHash || ref.txHash === 'TODO') {
+      throw new Error(
+        `Reference script "${String(scriptName)}" is not deployed (placeholder out-ref). ` +
+          `Set REF_SCRIPT_${String(scriptName).toUpperCase()}=<txhash>#<index> or provide deployment.json.`
+      );
+    }
+
     const utxos = await this.lucid.utxosByOutRef([{
       txHash: ref.txHash,
       outputIndex: ref.outputIndex,

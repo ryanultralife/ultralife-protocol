@@ -19,9 +19,10 @@ import {
 
 import { UltraLifeIndexer } from '../indexer/index.js';
 import { UltraLifeTxBuilder } from '../builder/index.js';
-import { ComposableTxBuilder, CompositionBundles } from '../builder/composable.js';
+import { ComposableTxBuilder, CompositionBundles, MINT_PNFT_RETIRED_MESSAGE } from '../builder/composable.js';
 import type { UltraLifeConfig, CategoryRef, WhatOffered, LocationScope, Terms, CompoundFlow, ComposedActionInput } from '../types/index.js';
 
+import { findPlaceholdersForActions } from '../config.js';
 import { TOOLS, ULTRALIFE_CONTEXT } from './tools.js';
 import { plantUnsigned } from './plant-tools.js';
 
@@ -33,7 +34,6 @@ export class UltraLifeMcpServer {
   private server: Server;
   private indexer: UltraLifeIndexer;
   private builder: UltraLifeTxBuilder;
-  private composableBuilder: ComposableTxBuilder | null = null;
   private config: UltraLifeConfig;
 
   constructor(config: UltraLifeConfig) {
@@ -361,6 +361,19 @@ export class UltraLifeMcpServer {
       };
     }
 
+    // Never build against placeholder policy / reference-script config.
+    const missing = findPlaceholdersForActions(this.config, ['mint_pnft_basic']);
+    if (missing.length) {
+      return {
+        status: 'BLOCKED',
+        reason: 'Protocol not deployed/configured for pNFT mint on this network. Nothing was built.',
+        missing,
+        submitted_tx_hash: null,
+      };
+    }
+
+    // Read-only wallet (address + UTxOs) for coin selection and change. No key.
+    await this.builder.selectPayer(userAddress);
     const result = await this.builder.buildMintPnft({
       userAddress,
       dnaHash: undefined,
@@ -946,57 +959,80 @@ export class UltraLifeMcpServer {
       throw new Error('At least one action is required');
     }
 
-    if (!this.composableBuilder) {
-      this.composableBuilder = new ComposableTxBuilder(this.config, this.indexer);
-      await this.composableBuilder.initialize();
+    if (actions.some((a) => a.type === 'mint_pnft')) {
+      return {
+        status: 'BLOCKED',
+        reason: MINT_PNFT_RETIRED_MESSAGE,
+        submitted_tx_hash: null,
+      };
     }
+
+    // Same guard as POST /build: refuse to build against placeholder config.
+    const missing = findPlaceholdersForActions(this.config, actions.map((a) => a.type));
+    if (missing.length) {
+      return {
+        status: 'BLOCKED',
+        reason: 'Protocol contracts not deployed/configured for these actions. Nothing was built.',
+        missing,
+        submitted_tx_hash: null,
+      };
+    }
+
+    // Read-only payer wallet for coin selection. No signing key anywhere.
+    const first = (actions[0]?.params ?? {}) as Record<string, unknown>;
+    const payerAddress = (first.payerAddress || first.userAddress || first.senderAddress) as string | undefined;
+    if (!payerAddress) {
+      throw new Error('params.payerAddress (or userAddress / senderAddress) of the first action is required for coin selection');
+    }
+
+    // One builder per call: a shared instance leaked queued actions after a
+    // failed build() and raced on wallet selection across concurrent calls.
+    const composableBuilder = new ComposableTxBuilder(this.config, this.indexer);
+    await composableBuilder.initialize();
+    await composableBuilder.selectPayer(payerAddress);
 
     // Add each action to the builder
     for (const action of actions) {
       switch (action.type) {
-        case 'mint_pnft':
-          this.composableBuilder.addMintPnft(action.params as any);
-          break;
         case 'create_offering':
-          this.composableBuilder.addCreateOffering(action.params as any);
+          composableBuilder.addCreateOffering(action.params as any);
           break;
         case 'accept_offering':
-          this.composableBuilder.addAcceptOffering(action.params as any);
+          composableBuilder.addAcceptOffering(action.params as any);
           break;
         case 'transfer':
-          this.composableBuilder.addTransfer(action.params as any);
+          composableBuilder.addTransfer(action.params as any);
           break;
         case 'claim_ubi':
-          this.composableBuilder.addClaimUbi(action.params as any);
+          composableBuilder.addClaimUbi(action.params as any);
           break;
         case 'record_impact':
-          this.composableBuilder.addRecordImpact(action.params as any);
+          composableBuilder.addRecordImpact(action.params as any);
           break;
         case 'create_bucket':
-          this.composableBuilder.addCreateBucket(action.params as any);
+          composableBuilder.addCreateBucket(action.params as any);
           break;
         case 'fund_bucket':
-          this.composableBuilder.addFundBucket(action.params as any);
+          composableBuilder.addFundBucket(action.params as any);
           break;
         case 'spend_bucket':
-          this.composableBuilder.addSpendBucket(action.params as any);
+          composableBuilder.addSpendBucket(action.params as any);
           break;
         case 'create_collective':
-          this.composableBuilder.addCreateCollective(action.params as any);
+          composableBuilder.addCreateCollective(action.params as any);
           break;
         case 'add_collective_member':
-          this.composableBuilder.addAddCollectiveMember(action.params as any);
+          composableBuilder.addAddCollectiveMember(action.params as any);
           break;
         case 'claim_grant':
-          this.composableBuilder.addClaimGrant(action.params as any);
+          composableBuilder.addClaimGrant(action.params as any);
           break;
         default:
           throw new Error(`Unknown action type: ${action.type}`);
       }
     }
 
-    const result = await this.composableBuilder.build();
-    this.composableBuilder.clear();
+    const result = await composableBuilder.build();
 
     return {
       action: 'Build Composed Transaction',

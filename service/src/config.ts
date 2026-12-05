@@ -141,6 +141,9 @@ export const TESTNET_CONFIG: UltraLifeConfig = {
 export const ACTION_REQUIREMENTS: Record<string, { contracts: string[]; refScripts: string[] }> = {
   transfer: { contracts: ['token_policy', 'records'], refScripts: ['token', 'records'] },
   mint_pnft: { contracts: ['pnft_policy', 'pnft_spend', 'token_policy'], refScripts: ['pnft_mint'] },
+  // UltraLifeTxBuilder.buildMintPnft (MintBasic, the only supported mint path):
+  // needs the applied pnft policy id and the pnft_mint reference script only.
+  mint_pnft_basic: { contracts: ['pnft_policy'], refScripts: ['pnft_mint'] },
   record_impact: { contracts: ['impact'], refScripts: ['impact'] },
   claim_grant: { contracts: ['token_policy'], refScripts: ['grants'] },
   create_bucket: { contracts: ['spending_bucket', 'token_policy'], refScripts: ['spending_bucket'] },
@@ -177,6 +180,62 @@ export function findPlaceholdersForActions(cfg: UltraLifeConfig, actionTypes: st
   }
   return [...missing];
 }
+
+/**
+ * Throws a clear error (naming every missing config key) if any contract or
+ * reference script the given actions need is still a placeholder. Builders call
+ * this so an undeployed config fails loudly instead of deep inside Lucid with
+ * "Odd number of digits" or a provider 404. Never fills in a value.
+ */
+export class NotDeployedError extends Error {
+  readonly missing: string[];
+  constructor(actions: string[], missing: string[]) {
+    super(
+      `Protocol not deployed/configured for [${actions.join(', ')}]. ` +
+        `Still unset: ${missing.join(', ')}. ` +
+        `Set the matching env vars (PNFT_POLICY, REF_SCRIPT_<NAME>=<txhash>#<index>, ...) ` +
+        `or provide deployment.json from a real deployment.`
+    );
+    this.name = 'NotDeployedError';
+    this.missing = missing;
+  }
+}
+
+export function assertDeployedForActions(cfg: UltraLifeConfig, actionTypes: string[]): void {
+  const missing = findPlaceholdersForActions(cfg, actionTypes);
+  if (missing.length) throw new NotDeployedError(actionTypes, missing);
+}
+
+// =============================================================================
+// REFERENCE SCRIPT ENV OVERRIDES
+// =============================================================================
+//
+// Every address already has an env override. Reference-script out-refs did not,
+// so a real deployment could only be wired in through deployment.json. Support
+//   REF_SCRIPT_<NAME>=<64-hex tx hash>#<output index>
+// where <NAME> is the referenceScripts key upper-cased (PNFT_MINT, TOKEN, ...).
+// Malformed values throw at load time: a typo must not silently stay a
+// placeholder. Values come only from the operator's environment.
+
+export function parseOutRef(raw: string, name: string): { txHash: string; outputIndex: number } {
+  const m = /^([0-9a-fA-F]{64})#(\d{1,5})$/.exec(raw.trim());
+  if (!m) throw new Error(`${name} must be "<64-hex txHash>#<outputIndex>"`);
+  return { txHash: m[1].toLowerCase(), outputIndex: Number(m[2]) };
+}
+
+export function applyReferenceScriptEnv(
+  cfg: UltraLifeConfig,
+  env: NodeJS.ProcessEnv = process.env
+): void {
+  const refs = cfg.referenceScripts as unknown as Record<string, { txHash: string; outputIndex: number }>;
+  for (const key of Object.keys(refs)) {
+    const envName = `REF_SCRIPT_${key.toUpperCase()}`;
+    const raw = env[envName];
+    if (raw && raw.trim()) refs[key] = parseOutRef(raw, envName);
+  }
+}
+
+applyReferenceScriptEnv(TESTNET_CONFIG);
 
 // =============================================================================
 // DEPLOYMENT OVERLAY
