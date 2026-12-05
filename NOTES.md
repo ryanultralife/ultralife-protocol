@@ -597,3 +597,22 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
 - Issue (placeholder IDs, MintBasic `failed script execution Mint[0]` against the deployed preprod pNFT policy, generated ids passed through `fromHex`): https://github.com/ryanultralife/ultralife-protocol/issues/28
 - PR comments: https://github.com/ryanultralife/ultralife-protocol/pull/26#issuecomment-7428393945 and https://github.com/ryanultralife/ultralife-protocol/pull/27#issuecomment-7428395220
 - Cross-vendor review of #26 and #27 is still owed. Ryan signs merges and anything binding. UP-5 preprod rehearsal still waiting on Ryan's funded preprod address and signing method.
+
+## 2026-12-04 19:59 PT: UP-9 (PR #31, Refs #28, Refs #30)
+- Opened ryanultralife/ultralife-protocol#31 from `grok-bot/up9-mint-config-fix` at 1953fd95, rebased on main cc76074 (after #29, #17, #18). Not merged. Ryan signs merges. Cross-vendor review required.
+- Root cause of the MintBasic crash: deployed preprod pNFT policy 7c9f5578…71fc is built from older pnft source (`MintBasic { owner }`). The builder targets current `pnft.ak` (`MintBasic { owner, seed }`).
+- The policy applied from current main (9e0b09f3…, computed, not deployed) passes:
+  - Lucid local UPLC and aiken simulate: mem 234,691, cpu 78,674,448.
+  - Live read-only Koios /ogmios evaluateTransaction: same budget.
+- The current redeemer crashes Mint[0] against 7c9f5578 in all three evaluators. So #28 stays open until a real preprod redeploy.
+- Flag: the old policy's dna_oracle is a single deployer key. That conflicts with the ownerless rule, so don't carry it forward.
+- Fixed:
+  - hexBytes replaces fromHex for Plutus Data.
+  - Config format and startup validation.
+  - MCP per-call payer plus placeholder guard on every builder handler.
+  - Retired composed mint no longer advertised.
+  - Portal labels the old policy as stale.
+- Still open:
+  - #30: the service CI job needs `workflow` scope.
+  - records/memory/bioregion policies, all reference-script UTxOs, the pnft.bioregion_registry decision, the collective treasury script.
+- Tests: aiken 291/291; service jest 310/310 in 12 suites (main 273/273); rehearsal dry-run 27/27, offline-sim 25/25; GitHub CI (aiken) pass. No deploys, no env changes, nothing signed or submitted.
