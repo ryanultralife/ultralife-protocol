@@ -456,6 +456,7 @@ const FULL_LLMS_TXT = `${CLEANED_LLMS_TXT}
 - Verified Basic pNFT ID: pnft_ml361rj3_dcb6eb37787234c8
 - DID: did:ultralife:pnft_ml361rj3_dcb6eb37787234c8
 - Policy ID: 7c9f5578c7d5815c89af5d4f4635b2aa390e3ed06facdb3ecf9971fc
+- Policy status: STALE. Minted in Feb 2026 under an older pnft policy (MintBasic without a one-shot seed). The current pnft.ak is not deployed on preprod yet, so new Basic mints wait for a preprod redeploy. The pNFT above still exists on chain.
 - CIP-14 Fingerprint: asset1zqpf9a550pddcwa3t0tzjwgmdjgc2jgx5ylaxm
 - Mint Tx Hash: 959f5ba634a5fc5f0d9072c4b26c78536f7ec130689489233a3aa9aff8bfe51d
 - Block: 4,379,169 | Epoch: 268 | Timestamp: 2026-02-01T03:14:10Z
@@ -1448,6 +1449,7 @@ function LandingHub({ onNavigate, protocolApiUrl, setProtocolApiUrl }: { onNavig
                 <dd className="flex items-center gap-2 font-mono text-zinc-200">
                   <span className="break-all">{truncateMiddle(mint.policyId, 16, 14)}</span>
                   <CopyButton value={mint.policyId} label="Policy" />
+                  <span className="rounded border border-amber-700 px-1 text-xs text-amber-300" title="Older pnft policy; the current pnft.ak is not deployed on preprod yet">stale</span>
                 </dd>
               </div>
               <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">

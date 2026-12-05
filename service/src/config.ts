@@ -15,6 +15,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
+import { getAddressDetails } from '@lucid-evolution/lucid';
 import type { UltraLifeConfig } from './types/index.js';
 
 export const TESTNET_CONFIG: UltraLifeConfig = {
@@ -145,6 +146,13 @@ export const ACTION_REQUIREMENTS: Record<string, { contracts: string[]; refScrip
   // needs the applied pnft policy id and the pnft_mint reference script only.
   mint_pnft_basic: { contracts: ['pnft_policy'], refScripts: ['pnft_mint'] },
   record_impact: { contracts: ['impact'], refScripts: ['impact'] },
+  // UltraLifeTxBuilder methods behind the MCP build_* tools (src/builder/index.ts).
+  accept_offering: { contracts: ['marketplace', 'work_auction', 'token_policy'], refScripts: ['marketplace', 'work_auction'] },
+  add_collective_member: { contracts: ['collective'], refScripts: ['collective'] },
+  transfer_tokens: { contracts: ['token_policy', 'records'], refScripts: ['token', 'records'] },
+  purchase_from_pool: { contracts: ['treasury', 'token_policy'], refScripts: [] },
+  spend_bucket: { contracts: ['spending_bucket', 'token_policy'], refScripts: ['spending_bucket'] },
+  transfer_between_buckets: { contracts: ['spending_bucket'], refScripts: ['spending_bucket'] },
   claim_grant: { contracts: ['token_policy'], refScripts: ['grants'] },
   create_bucket: { contracts: ['spending_bucket', 'token_policy'], refScripts: ['spending_bucket'] },
   fund_bucket: { contracts: ['spending_bucket'], refScripts: ['spending_bucket'] },
@@ -214,8 +222,10 @@ export function assertDeployedForActions(cfg: UltraLifeConfig, actionTypes: stri
 // so a real deployment could only be wired in through deployment.json. Support
 //   REF_SCRIPT_<NAME>=<64-hex tx hash>#<output index>
 // where <NAME> is the referenceScripts key upper-cased (PNFT_MINT, TOKEN, ...).
-// Malformed values throw at load time: a typo must not silently stay a
-// placeholder. Values come only from the operator's environment.
+// A malformed value is recorded at import (the key stays a placeholder, so
+// builders still fail loudly) and reported by validateStartupConfig(), which
+// the MCP server and the web server call at startup. Importing this module no
+// longer throws. Values come only from the operator's environment.
 
 export function parseOutRef(raw: string, name: string): { txHash: string; outputIndex: number } {
   const m = /^([0-9a-fA-F]{64})#(\d{1,5})$/.exec(raw.trim());
@@ -235,7 +245,85 @@ export function applyReferenceScriptEnv(
   }
 }
 
-applyReferenceScriptEnv(TESTNET_CONFIG);
+/** Config problems found while loading env at import; surfaced at startup. */
+export const CONFIG_LOAD_ERRORS: string[] = [];
+
+/** Like applyReferenceScriptEnv, but records malformed values instead of throwing. */
+export function loadReferenceScriptEnv(
+  cfg: UltraLifeConfig,
+  env: NodeJS.ProcessEnv = process.env,
+  errors: string[] = CONFIG_LOAD_ERRORS
+): void {
+  const refs = cfg.referenceScripts as unknown as Record<string, { txHash: string; outputIndex: number }>;
+  for (const key of Object.keys(refs)) {
+    const envName = `REF_SCRIPT_${key.toUpperCase()}`;
+    const raw = env[envName];
+    if (!raw || !raw.trim()) continue;
+    try {
+      refs[key] = parseOutRef(raw, envName);
+    } catch (e) {
+      errors.push((e as Error).message);
+    }
+  }
+}
+
+loadReferenceScriptEnv(TESTNET_CONFIG);
+
+// =============================================================================
+// FORMAT VALIDATION
+// =============================================================================
+
+/** contracts.* keys that hold a policy id (28-byte hex). All others are addresses. */
+export const POLICY_ID_KEYS = ['pnft_policy', 'token_policy'] as const;
+
+const HEX56 = /^[0-9a-f]{56}$/;
+
+function isValidAddress(addr: string, network: UltraLifeConfig['network']): boolean {
+  try {
+    const d = getAddressDetails(addr);
+    const testnet = network !== 'mainnet';
+    return !!d.paymentCredential && (testnet ? addr.startsWith('addr_test1') : addr.startsWith('addr1'));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Format problems in configured (non-placeholder) values: policy ids must be
+ * 56 lowercase hex; script/contract addresses must be bech32 Shelley
+ * addresses for the configured network. Placeholders are not errors here;
+ * they are reported by findPlaceholdersForActions / assertDeployedForActions.
+ */
+export function validateConfigFormat(cfg: UltraLifeConfig): string[] {
+  const errors: string[] = [];
+  const contracts = cfg.contracts as unknown as Record<string, string>;
+  for (const [key, v] of Object.entries(contracts)) {
+    if (isPlaceholder(v)) continue;
+    if ((POLICY_ID_KEYS as readonly string[]).includes(key)) {
+      if (!HEX56.test(v)) errors.push(`contracts.${key} must be a 56-hex policy id`);
+    } else if (!isValidAddress(v, cfg.network)) {
+      errors.push(`contracts.${key} must be a ${cfg.network === 'mainnet' ? 'addr1' : 'addr_test1'} address`);
+    }
+  }
+  const refs = cfg.referenceScripts as unknown as Record<string, { txHash: string; outputIndex: number }>;
+  for (const [key, r] of Object.entries(refs)) {
+    if (!r || r.txHash === 'TODO') continue;
+    if (!/^[0-9a-f]{64}$/.test(r.txHash) || !Number.isInteger(r.outputIndex) || r.outputIndex < 0) {
+      errors.push(`referenceScripts.${key} must be <64-hex txHash>#<outputIndex>`);
+    }
+  }
+  return errors;
+}
+
+/**
+ * Explicit startup step: throws once, listing every malformed REF_SCRIPT_*
+ * value and every badly formatted contract value. Placeholders (not deployed)
+ * are allowed at startup; builders refuse them per action.
+ */
+export function validateStartupConfig(cfg: UltraLifeConfig = TESTNET_CONFIG, loadErrors: string[] = CONFIG_LOAD_ERRORS): void {
+  const errors = [...loadErrors, ...validateConfigFormat(cfg)];
+  if (errors.length) throw new Error(`Invalid UltraLife config:\n  - ${errors.join('\n  - ')}`);
+}
 
 // =============================================================================
 // DEPLOYMENT OVERLAY

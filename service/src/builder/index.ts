@@ -9,20 +9,22 @@ import {
   Lucid,
   Data,
   Constr,
-  fromHex,
   fromText,
   getAddressDetails,
+  validatorToScriptHash,
 } from '@lucid-evolution/lucid';
 import type {
   LucidEvolution,
   ProtocolParameters,
+  Provider,
   UTxO,
 } from '@lucid-evolution/lucid';
 import { asUnsignedTx, type UnsignedBuildResult } from './unsigned-tx.js';
 import { createEvolutionProvider } from '../chain/lucid-providers.js';
 import { withReferenceScripts } from '../chain/reference-scripts.js';
 import { assertDeployedForActions } from '../config.js';
-import { generateId, sha256Hex } from './ids.js';
+import { generateId, hexBytes, sha256Hex } from './ids.js';
+import { INCOMPATIBLE_PNFT_POLICIES } from '../deploy/preprod-applied.js';
 import type {
   UltraLifeConfig,
   PnftDatum,
@@ -180,6 +182,8 @@ const CollectiveDatumSchema = Data.Object({
 
 export class UltraLifeTxBuilder {
   private lucid: LucidEvolution | null = null;
+  private provider: Provider | null = null;
+  private protocolParameters: ProtocolParameters | null = null;
   private config: UltraLifeConfig;
   private indexer: UltraLifeIndexer;
 
@@ -192,15 +196,15 @@ export class UltraLifeTxBuilder {
    * @param presetProtocolParameters Optional protocol parameters (e.g. cached, or
    * for offline tests). When omitted, they are fetched from the selected
    * chain provider (Koios by default).
+   * @param provider Optional Lucid-Evolution provider (offline evaluation and
+   * tests). Defaults to the CHAIN_PROVIDER selection.
    */
-  async initialize(presetProtocolParameters?: ProtocolParameters): Promise<void> {
-    this.lucid = await Lucid(
-      createEvolutionProvider(this.config.network, this.config.blockfrostApiKey),
-      this.config.network === 'mainnet' ? 'Mainnet'
-        : this.config.network === 'preview' ? 'Preview'
-        : 'Preprod',
-      presetProtocolParameters ? { presetProtocolParameters } : undefined
-    );
+  async initialize(presetProtocolParameters?: ProtocolParameters, provider?: Provider): Promise<void> {
+    this.provider = provider ?? createEvolutionProvider(this.config.network, this.config.blockfrostApiKey);
+    this.protocolParameters = presetProtocolParameters ?? (await this.provider.getProtocolParameters());
+    this.lucid = await Lucid(this.provider, this.lucidNetwork(), {
+      presetProtocolParameters: this.protocolParameters,
+    });
     console.log('Transaction builder initialized');
   }
 
@@ -215,6 +219,26 @@ export class UltraLifeTxBuilder {
     if (!this.lucid) throw new Error('Builder not initialized');
     const utxos = await this.lucid.utxosAt(address);
     this.lucid.selectWallet.fromAddress(address, utxos);
+  }
+
+  /**
+   * A fresh builder for ONE call, with `address` selected as the read-only
+   * payer. Shares this builder's provider and cached protocol parameters, but
+   * has its own Lucid instance, so concurrent MCP calls cannot cross wallet
+   * selection. Holds no key; the payer signs later in their own wallet.
+   */
+  async forPayer(address: string): Promise<UltraLifeTxBuilder> {
+    if (!this.lucid || !this.provider || !this.protocolParameters) throw new Error('Builder not initialized');
+    const b = new UltraLifeTxBuilder(this.config, this.indexer);
+    b.provider = this.provider;
+    b.protocolParameters = this.protocolParameters;
+    b.lucid = await Lucid(this.provider, this.lucidNetwork(), { presetProtocolParameters: this.protocolParameters });
+    await b.selectPayer(address);
+    return b;
+  }
+
+  private lucidNetwork(): 'Mainnet' | 'Preview' | 'Preprod' {
+    return this.config.network === 'mainnet' ? 'Mainnet' : this.config.network === 'preview' ? 'Preview' : 'Preprod';
   }
 
   // ===========================================================================
@@ -245,7 +269,17 @@ export class UltraLifeTxBuilder {
     assertDeployedForActions(this.config, ['mint_pnft_basic']);
 
     const policyId = this.config.contracts.pnft_policy;
+    if (!/^[0-9a-f]{56}$/.test(policyId)) {
+      throw new Error('contracts.pnft_policy must be a 56-hex policy id');
+    }
+    if (INCOMPATIBLE_PNFT_POLICIES[policyId]) {
+      throw new Error(`pnft_policy ${policyId} is not supported: ${INCOMPATIBLE_PNFT_POLICIES[policyId]}`);
+    }
     const owner = this.addressToKeyHash(params.userAddress);
+
+    // Reference script first. Its script must hash to pnft_policy, so a ref
+    // script from an older deploy cannot stand in for the configured policy.
+    const refScript = await this.getRefScriptUtxo('pnft_mint', policyId);
 
     // One-shot seed: a plain ADA-only UTxO of the user's wallet. pnft.ak
     // requires the seed to be spent here and derives the asset name from it,
@@ -260,31 +294,9 @@ export class UltraLifeTxBuilder {
     const pnftId = pnftIdFromSeed(seed.txHash, seed.outputIndex); // hex, 32 bytes
     const assetName = pnftId;
 
-    // PnftDatum: pnft_id, owner, level, bioregion, dna_hash, guardian, ward_since, created_at, upgraded_at, consumer_impact, nutrition_profile
-    const currentSlot = BigInt(Math.floor(Date.now() / 1000));
-    const none = new Constr(1, []);
-    const datum = Data.to(new Constr(0, [
-      pnftId,
-      owner,
-      new Constr(0, []),                             // level = Basic
-      none,                                          // bioregion = None
-      none,                                          // dna_hash = None (Basic)
-      none,                                          // guardian = None
-      none,                                          // ward_since = None
-      currentSlot,
-      none,                                          // upgraded_at = None
-      none,                                          // consumer_impact = None
-      none,                                          // nutrition_profile = None
-    ]));
-
-    // MintBasic { owner, seed: OutputReference { transaction_id, output_index } }
-    const redeemer = Data.to(new Constr(0, [
-      owner,
-      new Constr(0, [seed.txHash, BigInt(seed.outputIndex)]),
-    ]));
-
-    // Get reference script UTxO
-    const refScript = await this.getRefScriptUtxo('pnft_mint');
+    // created_at is not checked by MintBasic; it records POSIX seconds.
+    const datum = basicPnftDatum(pnftId, owner, BigInt(Math.floor(Date.now() / 1000)));
+    const redeemer = mintBasicRedeemer(owner, seed.txHash, seed.outputIndex);
 
     // Build transaction. pnft.ak requires the pNFT at the owner's own
     // VerificationKey address with the Basic datum, and the owner's signature.
@@ -342,12 +354,12 @@ export class UltraLifeTxBuilder {
     const levelIndex = params.newLevel === 'Verified' ? 3 : 4; // Verified=3, Steward=4
     const currentSlotUpgrade = BigInt(Math.floor(Date.now() / 1000));
     const newDatum = Data.to(new Constr(0, [
-      fromHex(currentDatum.pnft_id),
-      fromHex(currentDatum.owner),
+      hexBytes(currentDatum.pnft_id, 'currentDatum.pnft_id'),
+      hexBytes(currentDatum.owner, 'currentDatum.owner'),
       new Constr(levelIndex, []),
-      currentDatum.bioregion ? new Constr(0, [fromHex(currentDatum.bioregion)]) : new Constr(1, []),
-      currentDatum.dna_hash ? new Constr(0, [fromHex(currentDatum.dna_hash)]) : new Constr(1, []),
-      currentDatum.guardian ? new Constr(0, [fromHex(currentDatum.guardian)]) : new Constr(1, []),
+      currentDatum.bioregion ? new Constr(0, [hexBytes(currentDatum.bioregion, 'currentDatum.bioregion')]) : new Constr(1, []),
+      currentDatum.dna_hash ? new Constr(0, [hexBytes(currentDatum.dna_hash, 'currentDatum.dna_hash')]) : new Constr(1, []),
+      currentDatum.guardian ? new Constr(0, [hexBytes(currentDatum.guardian, 'currentDatum.guardian')]) : new Constr(1, []),
       currentDatum.ward_since ? new Constr(0, [BigInt(currentDatum.ward_since)]) : new Constr(1, []),
       BigInt(currentDatum.created_at),
       new Constr(0, [currentSlotUpgrade]),          // upgraded_at = Some(now)
@@ -358,7 +370,7 @@ export class UltraLifeTxBuilder {
     // Build redeemer
     const redeemer = Data.to(new Constr(1, [ // UpgradeLevel variant
       params.newLevel === 'Verified' ? new Constr(2, []) : new Constr(3, []),
-      fromHex(params.proof),
+      hexBytes(params.proof, 'params.proof'),
     ]) as unknown as Data);
 
     const refScript = await this.getRefScriptUtxo('pnft_spend');
@@ -414,14 +426,14 @@ export class UltraLifeTxBuilder {
     // Build datum using Constr encoding
     const datum = Data.to(new Constr(0, [
       fromText(offeringId),                    // offering_id (generated text id)
-      fromHex(params.offererPnft),             // offerer
+      hexBytes(params.offererPnft, 'params.offererPnft'),             // offerer
       this.encodeCategoryRef(params.category), // category
       this.encodeWhatOffered(params.what),     // what
       this.encodeLocationScope(params.location), // location
       this.encodeTimeScope(params.availability), // availability
       this.encodeTerms(params.terms),          // terms
       [],                                      // expected_compounds (simplified)
-      params.evidence.map(e => fromHex(e)),    // evidence
+      params.evidence.map(e => hexBytes(e, 'e')),    // evidence
       new Constr(0, []),                       // status (Active)
       BigInt(Math.floor(Date.now() / 1000)),  // created_at
     ]) as unknown as Data);
@@ -477,9 +489,9 @@ export class UltraLifeTxBuilder {
     // Build agreement datum using Constr encoding
     const agreementDatum = Data.to(new Constr(0, [
       fromText(agreementId),                   // agreement_id (generated text id)
-      fromHex(offering.offerer),               // party_a
-      fromHex(params.accepterPnft),            // party_b
-      fromHex(params.offeringId),              // deliverable_hash
+      hexBytes(offering.offerer, 'offering.offerer'),               // party_a
+      hexBytes(params.accepterPnft, 'params.accepterPnft'),            // party_b
+      hexBytes(params.offeringId, 'params.offeringId'),              // deliverable_hash
       params.payment,                          // payment
       new Constr(1, []),                       // start_by (None)
       BigInt(params.completeBy),               // complete_by
@@ -557,11 +569,11 @@ export class UltraLifeTxBuilder {
     const datum = Data.to(new Constr(0, [
       fromText(collectiveId),
       fromText(params.name),
-      [fromHex(params.founderPnft)],
+      [hexBytes(params.founderPnft, 'params.founderPnft')],
       [],
-      fromHex(params.governanceRules),
-      fromHex(treasuryAddress),
-      fromHex(params.bioregion),
+      hexBytes(params.governanceRules, 'params.governanceRules'),
+      hexBytes(treasuryAddress, 'treasuryAddress'),
+      hexBytes(params.bioregion, 'params.bioregion'),
     ]) as Data);
 
     const redeemer = Data.to(new Constr(0, [])); // CreateCollective variant
@@ -615,16 +627,16 @@ export class UltraLifeTxBuilder {
     // Build new datum with added member
     const newMembers = [...collective.members, params.newMemberPnft];
     const newDatum = Data.to(new Constr(0, [
-      fromHex(collective.collective_id),
-      fromHex(collective.name_hash),
-      newMembers.map(m => fromHex(m)),
-      collective.resources.map(r => fromHex(r)),
-      fromHex(collective.governance_hash),
-      fromHex(collective.treasury),
-      fromHex(collective.bioregion),
+      hexBytes(collective.collective_id, 'collective.collective_id'),
+      hexBytes(collective.name_hash, 'collective.name_hash'),
+      newMembers.map(m => hexBytes(m, 'm')),
+      collective.resources.map(r => hexBytes(r, 'r')),
+      hexBytes(collective.governance_hash, 'collective.governance_hash'),
+      hexBytes(collective.treasury, 'collective.treasury'),
+      hexBytes(collective.bioregion, 'collective.bioregion'),
     ]) as unknown as Data);
 
-    const redeemer = Data.to(new Constr(1, [fromHex(params.newMemberPnft)]) as unknown as Data); // AddMember variant
+    const redeemer = Data.to(new Constr(1, [hexBytes(params.newMemberPnft, 'params.newMemberPnft')]) as unknown as Data); // AddMember variant
 
     const refScript = await this.getRefScriptUtxo('collective');
     const collectiveUtxo = await this.findCollectiveUtxo(params.collectiveId);
@@ -687,8 +699,8 @@ export class UltraLifeTxBuilder {
     const recordId = this.generateId('record');
     const recordDatum = Data.to(new Constr(0, [
       fromText(recordId),                      // record_id (generated text id)
-      fromHex(params.senderPnft),              // sender
-      fromHex(params.recipientPnft),           // recipient
+      hexBytes(params.senderPnft, 'params.senderPnft'),              // sender
+      hexBytes(params.recipientPnft, 'params.recipientPnft'),           // recipient
       params.amount,                           // amount
       fromText(params.purpose),                // purpose
       [],                                      // compound_flows (simplified)
@@ -826,7 +838,7 @@ export class UltraLifeTxBuilder {
       currentTime,                              // last_activity
     ]);
     const datum = Data.to(new Constr(0, [
-      fromHex(params.pnftId),                   // owner_pnft
+      hexBytes(params.pnftId, 'params.pnftId'),                   // owner_pnft
       [bucketState],                            // buckets
       initialFunding,                           // total_funds
       new Constr(1, []),                        // hydra_head (None)
@@ -886,7 +898,7 @@ export class UltraLifeTxBuilder {
     const bucketUtxo = await this.findBucketUtxo(params.pnftId);
     if (!bucketUtxo) throw new Error('Bucket UTxO not found');
 
-    const redeemer = Data.to(new Constr(1, [fromHex(params.bucketId), params.amount]) as Data);
+    const redeemer = Data.to(new Constr(1, [hexBytes(params.bucketId, 'params.bucketId'), params.amount]) as Data);
 
     const tx = await this.lucid
       .newTx()
@@ -933,10 +945,10 @@ export class UltraLifeTxBuilder {
 
     const purposeHash = params.purpose ? this.hashString(params.purpose) : '00';
     const redeemer = Data.to(new Constr(2, [
-      fromHex(params.bucketId),
+      hexBytes(params.bucketId, 'params.bucketId'),
       params.amount,
-      fromHex(params.recipientPnft),
-      fromHex(purposeHash),
+      hexBytes(params.recipientPnft, 'params.recipientPnft'),
+      hexBytes(purposeHash, 'purposeHash'),
     ]) as Data);
 
     const tx = await this.lucid
@@ -989,8 +1001,8 @@ export class UltraLifeTxBuilder {
     if (!bucketUtxo) throw new Error('Bucket UTxO not found');
 
     const redeemer = Data.to(new Constr(4, [
-      fromHex(params.fromBucket),
-      fromHex(params.toBucket),
+      hexBytes(params.fromBucket, 'params.fromBucket'),
+      hexBytes(params.toBucket, 'params.toBucket'),
       params.amount,
     ]) as Data);
 
@@ -1160,7 +1172,10 @@ export class UltraLifeTxBuilder {
     );
   }
 
-  private async getRefScriptUtxo(scriptName: keyof UltraLifeConfig['referenceScripts']): Promise<UTxO> {
+  private async getRefScriptUtxo(
+    scriptName: keyof UltraLifeConfig['referenceScripts'],
+    expectedScriptHash?: string
+  ): Promise<UTxO> {
     const ref = this.config.referenceScripts[scriptName];
     if (!this.lucid) throw new Error('Builder not initialized');
     if (!ref || !ref.txHash || ref.txHash === 'TODO') {
@@ -1182,6 +1197,17 @@ export class UltraLifeTxBuilder {
     // Lucid-Evolution's Koios utxosByOutRef (via /tx_info) drops reference-script
     // bytes; recover them from /utxo_info so readFrom registers the V3 script.
     const [withRef] = await withReferenceScripts([utxos[0]]);
+    if (expectedScriptHash) {
+      if (!withRef.scriptRef) {
+        throw new Error(`Reference UTxO for ${String(scriptName)} carries no script`);
+      }
+      const got = validatorToScriptHash(withRef.scriptRef);
+      if (got !== expectedScriptHash) {
+        throw new Error(
+          `Reference script ${String(scriptName)} hashes to ${got}, expected ${expectedScriptHash} (config/deploy mismatch)`
+        );
+      }
+    }
     return withRef;
   }
 
@@ -1216,9 +1242,9 @@ export class UltraLifeTxBuilder {
   // Encoding helpers
   private encodeCategoryRef(cat: CategoryRef): any {
     if (cat.type === 'Registry') {
-      return new Constr(0, [fromHex(cat.code!)]);
+      return new Constr(0, [hexBytes(cat.code!, 'cat.code')]);
     }
-    return new Constr(1, [fromHex(cat.description_hash!)]);
+    return new Constr(1, [hexBytes(cat.description_hash!, 'cat.description_hash')]);
   }
 
   private encodeWhatOffered(what: WhatOffered): any {
@@ -1300,6 +1326,42 @@ export default UltraLifeTxBuilder;
  * Seed-derived pNFT asset name (hex), mirroring validators/pnft.ak
  * pnft_id_from_seed: "pn" (0x706e) || tx_id[0..28] || u16be(output_index).
  */
+/**
+ * MintBasic redeemer for pnft.ak (current source):
+ *   MintBasic { owner: VerificationKeyHash, seed: OutputReference }
+ *   = Constr 0 [ owner, Constr 0 [ seed_tx_id, seed_index ] ]
+ * The deployed preprod policy 7c9f5578… (older source) expects Constr 0 [ owner ].
+ */
+export function mintBasicRedeemer(ownerVkh: string, seedTxHash: string, seedIndex: number): string {
+  return Data.to(new Constr(0, [
+    hexBytes(ownerVkh, 'owner', 28),
+    new Constr(0, [hexBytes(seedTxHash, 'seed.transaction_id', 32), BigInt(seedIndex)]),
+  ]));
+}
+
+/**
+ * Basic PnftDatum (lib/ultralife/types.ak, 11 fields): pnft_id, owner,
+ * level = Basic, bioregion / dna_hash / guardian / ward_since = None,
+ * created_at, upgraded_at / consumer_impact / nutrition_profile = None.
+ * MintBasic checks pnft_id, owner, level, bioregion and dna_hash.
+ */
+export function basicPnftDatum(pnftId: string, ownerVkh: string, createdAt: bigint): string {
+  const none = new Constr(1, []);
+  return Data.to(new Constr(0, [
+    hexBytes(pnftId, 'pnft_id', 32),
+    hexBytes(ownerVkh, 'owner', 28),
+    new Constr(0, []), // level = Basic
+    none,              // bioregion
+    none,              // dna_hash (Basic: no DNA)
+    none,              // guardian
+    none,              // ward_since
+    createdAt,
+    none,              // upgraded_at
+    none,              // consumer_impact
+    none,              // nutrition_profile
+  ]));
+}
+
 export function pnftIdFromSeed(txHash: string, outputIndex: number): string {
   if (!/^[0-9a-fA-F]{64}$/.test(txHash)) throw new Error('seed txHash must be 32 bytes hex');
   if (!Number.isInteger(outputIndex) || outputIndex < 0 || outputIndex > 0xffff) {

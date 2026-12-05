@@ -13,12 +13,11 @@ import {
   Lucid,
   Data,
   fromText,
-  fromHex,
   Constr,
 } from '@lucid-evolution/lucid';
 import { createEvolutionProvider } from '../chain/lucid-providers.js';
 import { withReferenceScripts } from '../chain/reference-scripts.js';
-import { generateId } from './ids.js';
+import { generateId, hexBytes } from './ids.js';
 import type {
   LucidEvolution,
   UTxO,
@@ -628,14 +627,14 @@ export class ComposableTxBuilder {
 
         const datum = Data.to(new Constr(0, [
           fromText(offeringId),
-          fromHex(params.offererPnft),
+          hexBytes(params.offererPnft, 'params.offererPnft'),
           this.encodeCategoryRef(params.category),
           this.encodeWhatOffered(params.what),
           this.encodeLocationScope(params.location),
           this.encodeTimeScope(params.availability),
           this.encodeTerms(params.terms),
           [],
-          params.evidence.map(e => fromHex(e)),
+          params.evidence.map(e => hexBytes(e, 'e')),
           new Constr(0, []), // Active
           BigInt(Math.floor(Date.now() / 1000)),
         ]) as unknown as Data);
@@ -733,7 +732,7 @@ export class ComposableTxBuilder {
         ]);
 
         const datum = Data.to(new Constr(0, [
-          fromHex(params.pnftId),
+          hexBytes(params.pnftId, 'params.pnftId'),
           [bucketState],
           initialFunding,
           new Constr(1, []),
@@ -781,16 +780,16 @@ export class ComposableTxBuilder {
 
         const impactDatum = Data.to(new Constr(0, [
           fromText(recordId),
-          fromHex('00'), // agreement_id placeholder
-          fromHex(params.actorPnft),
+          '00', // agreement_id: no agreement linked (1-byte 0x00 marker, unchanged)
+          hexBytes(params.actorPnft, 'params.actorPnft'),
           params.compoundFlows.map(flow => new Constr(0, [
-            fromHex(flow.compound),
+            hexBytes(flow.compound, 'flow.compound'),
             flow.quantity,
-            fromHex(flow.unit),
-            fromHex(flow.measurement),
+            hexBytes(flow.unit, 'flow.unit'),
+            hexBytes(flow.measurement, 'flow.measurement'),
             BigInt(flow.confidence),
           ])),
-          fromHex(params.evidenceHash),
+          hexBytes(params.evidenceHash, 'params.evidenceHash'),
           BigInt(Math.floor(Date.now() / 1000)),
           [],
           this.encodeImpactDestination(params.destinationType, params.destinationId),
