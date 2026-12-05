@@ -14,6 +14,7 @@ import {
   getHealthCheck,
 } from './routes.js';
 import { registerBuildRoute } from './build.js';
+import { TESTNET_CONFIG, validateStartupConfig } from '../config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -188,7 +189,9 @@ app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
   });
 });
 
-// Start server
+// Start server. Malformed REF_SCRIPT_* / contract values stop startup here
+// (not at import). Undeployed placeholders are allowed; /build refuses them.
+validateStartupConfig(TESTNET_CONFIG);
 const portNumber = typeof PORT === 'string' ? parseInt(PORT, 10) : PORT;
 
 app.listen(portNumber, HOST as string, () => {
