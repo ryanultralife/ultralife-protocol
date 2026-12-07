@@ -18,7 +18,7 @@ use cardano/transaction.{
 use aiken/interval.{Finite}
 use ultralife/control.{
   Civil, Design, GrantNote, Hours, Machine, OfftakeClaim, Remediation, Rent,
-  control_well_formed,
+  WorkAccount, control_well_formed,
 }
 use ultralife/types.{
   Basic, PnftDatum, Standard, Steward, VerificationLevel, Verified, Ward,
@@ -39,6 +39,11 @@ type PnftClaimRecord {
 
 /// Tokens granted per verified user (from main pool)
 const grant_amount = 50
+
+/// Loud, obviously-not-real sentinel. Not a Cardano script hash.
+/// Off-chain, service/src/config.ts isPlaceholder treats the matching TODO_*
+/// value as not deployed. Do not apply this on preprod or mainnet.
+pub const holdings_rd_bucket_unset: ByteArray = "TODO_HOLDINGS_RD_BUCKET_NOT_DEPLOYABLE"
 
 // =============================================================================
 // DATUM
@@ -81,7 +86,7 @@ pub type GrantsRedeemer {
   IssueOfftake { claim: OfftakeClaim }
   /// Missed refund_slot. Remaining units are void. Junior PreSold lots stay.
   RefundGrant { ticket_id: ByteArray }
-  /// Close one unit against a plant record. Design and machine pay the prime bucket in ULTRA.
+  /// Close one unit against a plant record. Design and machine pay ULTRA to the Holdings R&D bucket, never directly to Mechanical Battery.
   CloseTicket { ticket_id: ByteArray, record_id: ByteArray }
 }
 
@@ -102,8 +107,12 @@ pub type GrantsConfig {
   fee_pool: ByteArray,
   /// Protocol-owned seed pool for this ticket's bioregion. Not an SPO ticker.
   seed_pool: ByteArray,
-  /// Mechanical Battery spending bucket.
-  prime_bucket: ByteArray,
+  /// Holdings-controlled script hash for a labeled R&D allocation.
+  /// Trades money must not go to Mechanical Battery from this contract.
+  /// This must be a script credential, not a single admin or founder key.
+  /// Until a real Holdings script exists, apply holdings_rd_bucket_unset.
+  /// That sentinel is BLOCKED / not deployable: Design/Machine CloseTicket fails closed.
+  holdings_rd_bucket: ByteArray,
 }
 
 // =============================================================================
@@ -178,21 +187,40 @@ fn validate_close(
   expect note.units_remaining > 0
   expect Some(next) = find_ticket(tx.outputs)
   expect next.ticket_id == note.ticket_id && next.units_remaining == note.units_remaining - 1 && next.senior == note.senior
-  prime_paid(tx, note, config) && ada_cap(tx, note) && skim_and_seed(tx, note, config)
+  holdings_rd_paid(tx, note, config) && ada_cap(tx, note) && skim_and_seed(tx, note, config)
 }
 
 fn control_well_formed_claim(claim: OfftakeClaim) -> Bool {
   control_well_formed(claim.control)
 }
 
-fn prime_paid(tx: Transaction, note: GrantNote, config: GrantsConfig) -> Bool {
-  when note.account is {
-    Design -> ultra_to(tx, config.prime_bucket, config, 1)
-    Machine -> ultra_to(tx, config.prime_bucket, config, 1)
-    Hours -> True
-    Civil -> True
-    Remediation -> True
-    Rent -> True
+/// True when a CloseTicket of this account must pay the Holdings R&D bucket.
+pub fn account_pays_holdings_rd(account: WorkAccount) -> Bool {
+  when account is {
+    Design -> True
+    Machine -> True
+    Hours -> False
+    Civil -> False
+    Remediation -> False
+    Rent -> False
+  }
+}
+
+/// False for empty or the blocked sentinel. A real value must be a Holdings script hash.
+pub fn holdings_rd_is_configured(script: ByteArray) -> Bool {
+  script != #"" && script != holdings_rd_bucket_unset
+}
+
+fn holdings_rd_paid(tx: Transaction, note: GrantNote, config: GrantsConfig) -> Bool {
+  if account_pays_holdings_rd(note.account) {
+    holdings_rd_is_configured(config.holdings_rd_bucket) && ultra_to(
+      tx,
+      config.holdings_rd_bucket,
+      config,
+      1,
+    )
+  } else {
+    True
   }
 }
 
@@ -499,3 +527,31 @@ fn verify_grants_datum(outputs: List<Output>, old_datum: GrantsDatum) -> Bool {
 // At 1 million users: 50M tokens = 0.0125% of supply.
 //
 // =============================================================================
+
+// =============================================================================
+// UP-10 TESTS: Holdings R&D destination (no direct Mechanical Battery path)
+// =============================================================================
+
+test holdings_rd_unset_sentinel_is_not_configured() {
+  !holdings_rd_is_configured(holdings_rd_bucket_unset)
+}
+
+test holdings_rd_empty_is_not_configured() {
+  !holdings_rd_is_configured(#"")
+}
+
+test holdings_rd_script_hash_is_configured() {
+  holdings_rd_is_configured(
+    #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  )
+}
+
+test design_and_machine_pay_holdings_rd() {
+  account_pays_holdings_rd(Design) && account_pays_holdings_rd(Machine)
+}
+
+test other_accounts_do_not_pay_holdings_rd() {
+  !account_pays_holdings_rd(Hours) && !account_pays_holdings_rd(Civil) && !account_pays_holdings_rd(
+    Remediation,
+  ) && !account_pays_holdings_rd(Rent)
+}

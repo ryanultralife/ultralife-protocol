@@ -78,6 +78,10 @@ export const TESTNET_CONFIG: UltraLifeConfig = {
     spending_bucket: process.env.SPENDING_BUCKET || 'addr_test1TODO',
     ultralife_validator: process.env.ULTRALIFE_VALIDATOR || 'addr_test1TODO',
     fee_pool: process.env.FEE_POOL || 'addr_test1TODO',
+    // Holdings R&D destination (script hash), not a Mechanical Battery address.
+    // Starts with TODO so isPlaceholder / findPlaceholdersForActions treat it as
+    // BLOCKED / not deployable. Do not set this to a single admin or founder key.
+    holdings_rd_bucket: process.env.HOLDINGS_RD_BUCKET || 'TODO_HOLDINGS_RD_BUCKET_NOT_DEPLOYABLE',
   },
 
   referenceScripts: {
@@ -154,6 +158,8 @@ export const ACTION_REQUIREMENTS: Record<string, { contracts: string[]; refScrip
   spend_bucket: { contracts: ['spending_bucket', 'token_policy'], refScripts: ['spending_bucket'] },
   transfer_between_buckets: { contracts: ['spending_bucket'], refScripts: ['spending_bucket'] },
   claim_grant: { contracts: ['token_policy'], refScripts: ['grants'] },
+  // Design/Machine close pays holdings_rd_bucket. The default TODO_* sentinel is not deployable.
+  close_ticket: { contracts: ['token_policy', 'grants', 'holdings_rd_bucket'], refScripts: ['grants'] },
   create_bucket: { contracts: ['spending_bucket', 'token_policy'], refScripts: ['spending_bucket'] },
   fund_bucket: { contracts: ['spending_bucket'], refScripts: ['spending_bucket'] },
   create_offering: { contracts: ['marketplace'], refScripts: ['marketplace'] },
@@ -274,7 +280,7 @@ loadReferenceScriptEnv(TESTNET_CONFIG);
 // =============================================================================
 
 /** contracts.* keys that hold a policy id (28-byte hex). All others are addresses. */
-export const POLICY_ID_KEYS = ['pnft_policy', 'token_policy'] as const;
+export const POLICY_ID_KEYS = ['pnft_policy', 'token_policy', 'holdings_rd_bucket'] as const;
 
 const HEX56 = /^[0-9a-f]{56}$/;
 

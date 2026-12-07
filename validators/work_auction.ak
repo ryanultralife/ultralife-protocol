@@ -72,7 +72,7 @@ pub type WorkRequest {
   status: RequestStatus,
   /// Import / export class. Unrestricted need is empty.
   control: ControlBlock,
-  /// Mechanical Battery subcontract points at their GrantNote.
+  /// Optional parent GrantNote this request is a subcontract of.
   parent_ticket: Option<ByteArray>,
 }
 

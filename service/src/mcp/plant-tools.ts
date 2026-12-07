@@ -22,8 +22,8 @@ export const PLANT_TOOLS: Tool[] = [
   tool("attest_control", "Live ControlAttest for a restricted lot or task.", ["cred", "subject", "destPolicy"]),
   tool("presale_grant", "WorkTicket. Does not mint the $20M as ULTRA.", ["account", "units", "price"]),
   tool("presale_offtake", "Offtake claim. Junior unless senior=true.", ["sku", "qty"]),
-  tool("close_ticket", "Close one unit. Design/machine pays the prime bucket in ULTRA.", ["ticketId", "recordId"]),
-  tool("inspect_tickets", "Read funded units, remaining units, fee_pool, prime bucket.", []),
+  tool("close_ticket", "Close one unit. Design/machine pays ULTRA to the Holdings R&D bucket, never directly to Mechanical Battery.", ["ticketId", "recordId"]),
+  tool("inspect_tickets", "Read funded units, remaining units, fee_pool, Holdings R&D bucket.", []),
 ];
 
 const SCRIPTS: Record<string, string[]> = {
