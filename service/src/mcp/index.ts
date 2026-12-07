@@ -22,7 +22,7 @@ import { UltraLifeTxBuilder } from '../builder/index.js';
 import { ComposableTxBuilder, CompositionBundles, MINT_PNFT_RETIRED_MESSAGE } from '../builder/composable.js';
 import type { UltraLifeConfig, CategoryRef, WhatOffered, LocationScope, Terms, CompoundFlow, ComposedActionInput } from '../types/index.js';
 
-import { findPlaceholdersForActions } from '../config.js';
+import { findPlaceholdersForActions, validateStartupConfig } from '../config.js';
 import { TOOLS, ULTRALIFE_CONTEXT } from './tools.js';
 import { plantUnsigned } from './plant-tools.js';
 
@@ -346,6 +346,49 @@ export class UltraLifeMcpServer {
   }
 
   // ===========================================================================
+  // PER-CALL BUILDER (payer selection + placeholder guard)
+  // ===========================================================================
+
+  /**
+   * Every UltraLifeTxBuilder tool goes through here:
+   *   1. placeholder guard for the action's contracts / reference scripts
+   *      (BLOCKED, nothing built, lists every missing key);
+   *   2. a payer address is required (payer_address, else user_address);
+   *   3. a fresh builder for this call with that payer selected read-only.
+   * No key is held; the payer signs the unsigned CBOR in their own wallet.
+   */
+  private async callBuilder(
+    args: Record<string, unknown>,
+    actions: string[]
+  ): Promise<{ ok: true; builder: UltraLifeTxBuilder } | { ok: false; blocked: object }> {
+    const missing = findPlaceholdersForActions(this.config, actions);
+    if (missing.length) {
+      return {
+        ok: false,
+        blocked: {
+          status: 'BLOCKED',
+          reason: 'Protocol not deployed/configured for this action on this network. Nothing was built.',
+          missing,
+          submitted_tx_hash: null,
+        },
+      };
+    }
+    const payer = (args.payer_address || args.user_address) as unknown;
+    const prefix = this.config.network === 'mainnet' ? 'addr1' : 'addr_test1';
+    if (typeof payer !== 'string' || !payer.startsWith(prefix)) {
+      return {
+        ok: false,
+        blocked: {
+          status: 'BLOCKED',
+          reason: `payer_address (${prefix}…) is required: the wallet that pays fees and later signs. Nothing was built.`,
+          submitted_tx_hash: null,
+        },
+      };
+    }
+    return { ok: true, builder: await this.builder.forPayer(payer) };
+  }
+
+  // ===========================================================================
   // TRANSACTION BUILDERS
   // ===========================================================================
 
@@ -361,20 +404,12 @@ export class UltraLifeMcpServer {
       };
     }
 
-    // Never build against placeholder policy / reference-script config.
-    const missing = findPlaceholdersForActions(this.config, ['mint_pnft_basic']);
-    if (missing.length) {
-      return {
-        status: 'BLOCKED',
-        reason: 'Protocol not deployed/configured for pNFT mint on this network. Nothing was built.',
-        missing,
-        submitted_tx_hash: null,
-      };
-    }
-
-    // Read-only wallet (address + UTxOs) for coin selection and change. No key.
-    await this.builder.selectPayer(userAddress);
-    const result = await this.builder.buildMintPnft({
+    // Never build against placeholder policy / reference-script config, and
+    // use a per-call builder with this user as the read-only payer (a shared
+    // builder let concurrent calls cross wallet selection).
+    const gate = await this.callBuilder({ ...args, payer_address: userAddress }, ['mint_pnft_basic']);
+    if (!gate.ok) return gate.blocked;
+    const result = await gate.builder.buildMintPnft({
       userAddress,
       dnaHash: undefined,
       verificationProof: undefined,
@@ -393,6 +428,9 @@ export class UltraLifeMcpServer {
   }
 
   private async buildCreateOffering(args: Record<string, unknown>): Promise<object> {
+    const gate = await this.callBuilder(args, ['create_offering']);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
     const offererPnft = args.offerer_pnft as string;
     const whatType = args.what_type as string;
     const description = args.description as string;
@@ -422,7 +460,7 @@ export class UltraLifeMcpServer {
       ? { type: 'Priced', amount: BigInt(price * 1_000_000), negotiable }
       : { type: 'CommunityService' };
 
-    const result = await this.builder.buildCreateOffering({
+    const result = await b.buildCreateOffering({
       offererPnft,
       category,
       what,
@@ -445,12 +483,15 @@ export class UltraLifeMcpServer {
   }
 
   private async buildCreateCollective(args: Record<string, unknown>): Promise<object> {
+    const gate = await this.callBuilder(args, ['create_collective']);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
     const founderPnft = args.founder_pnft as string;
     const name = args.name as string;
     const bioregion = args.bioregion as string;
     const governanceDescription = args.governance_description as string || 'Default single-member governance';
 
-    const result = await this.builder.buildCreateCollective({
+    const result = await b.buildCreateCollective({
       founderPnft,
       name,
       bioregion,
@@ -469,11 +510,14 @@ export class UltraLifeMcpServer {
   }
 
   private async buildAddCollectiveMember(args: Record<string, unknown>): Promise<object> {
+    const gate = await this.callBuilder(args, ['add_collective_member']);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
     const collectiveId = args.collective_id as string;
     const newMemberPnft = args.new_member_pnft as string;
     const approverPnft = args.approver_pnft as string;
 
-    const result = await this.builder.buildAddCollectiveMember({
+    const result = await b.buildAddCollectiveMember({
       collectiveId,
       newMemberPnft,
       approverPnft,
@@ -491,7 +535,10 @@ export class UltraLifeMcpServer {
   }
 
   private async buildTransferTokens(args: Record<string, unknown>): Promise<object> {
-    const result = await this.builder.buildTransferTokens({
+    const gate = await this.callBuilder(args, ['transfer_tokens']);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
+    const result = await b.buildTransferTokens({
       senderPnft: args.sender_pnft as string,
       senderAddress: args.sender_address as string,
       recipientPnft: args.recipient_pnft as string,
@@ -512,10 +559,13 @@ export class UltraLifeMcpServer {
   }
 
   private async buildAcceptOffering(args: Record<string, unknown>): Promise<object> {
+    const gate = await this.callBuilder(args, ['accept_offering']);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
     const completeByDays = args.complete_by_days as number || 30;
     const completeBy = Date.now() + (completeByDays * 24 * 60 * 60 * 1000);
 
-    const result = await this.builder.buildAcceptOffering({
+    const result = await b.buildAcceptOffering({
       offeringId: args.offering_id as string,
       accepterPnft: args.accepter_pnft as string,
       payment: BigInt((args.payment as number) * 1_000_000),
@@ -535,9 +585,12 @@ export class UltraLifeMcpServer {
   }
 
   private async buildPurchaseFromPool(args: Record<string, unknown>): Promise<object> {
+    const gate = await this.callBuilder(args, ['purchase_from_pool']);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
     const adaAmount = BigInt((args.ada_amount as number) * 1_000_000);
 
-    const result = await this.builder.buildPurchaseFromPool({
+    const result = await b.buildPurchaseFromPool({
       buyerAddress: args.buyer_address as string,
       adaAmount,
     });
@@ -555,6 +608,9 @@ export class UltraLifeMcpServer {
   }
 
   private async buildPurchaseTokens(args: Record<string, unknown>): Promise<object> {
+    const gate = await this.callBuilder(args, ['purchase_from_pool']);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
     const buyerPnft = args.buyer_pnft as string;
     const adaAmount = args.ada_amount as number;
 
@@ -569,7 +625,7 @@ export class UltraLifeMcpServer {
     const simulation = await this.indexer.simulatePurchase(adaAmount);
 
     // Build transaction that queues purchase for epoch settlement
-    const result = await this.builder.buildPurchaseFromPool({
+    const result = await b.buildPurchaseFromPool({
       buyerAddress: pnft.owner, // Use pNFT owner address
       adaAmount: BigInt(Math.floor(adaAmount * 1_000_000)),
     });
@@ -598,9 +654,12 @@ export class UltraLifeMcpServer {
   // ===========================================================================
 
   private async buildCreateBucket(args: Record<string, unknown>): Promise<object> {
+    const gate = await this.callBuilder(args, ['create_bucket']);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
     const initialFunding = args.initial_funding ? BigInt((args.initial_funding as number) * 1_000_000) : 0n;
 
-    const result = await this.builder.buildCreateBucket({
+    const result = await b.buildCreateBucket({
       pnftId: args.pnft_id as string,
       name: args.name as string,
       template: args.template as string,
@@ -623,7 +682,10 @@ export class UltraLifeMcpServer {
   }
 
   private async buildFundBucket(args: Record<string, unknown>): Promise<object> {
-    const result = await this.builder.buildFundBucket({
+    const gate = await this.callBuilder(args, ['fund_bucket']);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
+    const result = await b.buildFundBucket({
       pnftId: args.pnft_id as string,
       bucketId: args.bucket_id as string,
       amount: BigInt((args.amount as number) * 1_000_000),
@@ -641,7 +703,10 @@ export class UltraLifeMcpServer {
   }
 
   private async buildSpendBucket(args: Record<string, unknown>): Promise<object> {
-    const result = await this.builder.buildSpendBucket({
+    const gate = await this.callBuilder(args, ['spend_bucket']);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
+    const result = await b.buildSpendBucket({
       pnftId: args.pnft_id as string,
       bucketId: args.bucket_id as string,
       recipientPnft: args.recipient_pnft as string,
@@ -663,7 +728,10 @@ export class UltraLifeMcpServer {
   }
 
   private async buildTransferBetweenBuckets(args: Record<string, unknown>): Promise<object> {
-    const result = await this.builder.buildTransferBetweenBuckets({
+    const gate = await this.callBuilder(args, ['transfer_between_buckets']);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
+    const result = await b.buildTransferBetweenBuckets({
       pnftId: args.pnft_id as string,
       fromBucket: args.from_bucket as string,
       toBucket: args.to_bucket as string,
@@ -1050,8 +1118,8 @@ export class UltraLifeMcpServer {
     const bundles = {
       onboarding: {
         name: 'Onboarding Bundle',
-        description: 'Create identity, claim bootstrap grant, set up spending bucket',
-        actions: ['mint_pnft', 'claim_grant', 'create_bucket'],
+        description: 'Claim bootstrap grant and set up a spending bucket. Mint the Basic pNFT first with build_mint_pnft (the composed mint_pnft is retired).',
+        actions: ['claim_grant', 'create_bucket'],
         typical_fee: '~0.35 ADA',
         savings: '~0.34 ADA vs separate transactions',
       },
@@ -1134,7 +1202,10 @@ export class UltraLifeMcpServer {
   }
 
   private async buildPostJob(args: Record<string, unknown>): Promise<object> {
-    const result = await this.builder.buildPostJob({
+    const gate = await this.callBuilder(args, []);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
+    const result = await b.buildPostJob({
       ...args,
       pnft_id: args.pnft_id,
       pnftLevel: args.pnft_level,
@@ -1145,7 +1216,10 @@ export class UltraLifeMcpServer {
   }
 
   private async buildBid(args: Record<string, unknown>): Promise<object> {
-    const result = await this.builder.buildBid({
+    const gate = await this.callBuilder(args, []);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
+    const result = await b.buildBid({
       ...args,
       pnftLevel: args.pnft_level,
     });
@@ -1153,7 +1227,10 @@ export class UltraLifeMcpServer {
   }
 
   private async buildAcceptBid(args: Record<string, unknown>): Promise<object> {
-    const result = await this.builder.buildAcceptBid(args);
+    const gate = await this.callBuilder(args, []);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
+    const result = await b.buildAcceptBid(args);
     return this.wrapUnsigned(result as any);
   }
 
@@ -1161,12 +1238,18 @@ export class UltraLifeMcpServer {
     if (!args.evidence_hash) {
       return { error: 'evidence_hash required. Will not invent a demo hash.', submitted: false };
     }
-    const result = await this.builder.buildSubmitWork(args);
+    const gate = await this.callBuilder(args, []);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
+    const result = await b.buildSubmitWork(args);
     return this.wrapUnsigned(result as any);
   }
 
   private async buildReleasePayment(args: Record<string, unknown>): Promise<object> {
-    const result = await this.builder.buildReleasePayment(args);
+    const gate = await this.callBuilder(args, []);
+    if (!gate.ok) return gate.blocked;
+    const b = gate.builder;
+    const result = await b.buildReleasePayment(args);
     return this.wrapUnsigned(result as any);
   }
 
@@ -1190,6 +1273,7 @@ export class UltraLifeMcpServer {
   // ===========================================================================
 
   async start(): Promise<void> {
+    validateStartupConfig(this.config);
     await this.indexer.initialize();
     await this.builder.initialize();
     

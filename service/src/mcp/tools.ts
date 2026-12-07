@@ -154,6 +154,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         pnft_id: { type: 'string', description: 'The pNFT ID' },
         name: { type: 'string', description: 'Bucket name (e.g., "Daily Spending", "Emergency Fund")' },
         template: { 
@@ -176,6 +177,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         pnft_id: { type: 'string', description: 'The pNFT ID' },
         bucket_id: { type: 'string', description: 'The bucket ID to fund' },
         amount: { type: 'number', description: 'Amount of ULTRA to add' },
@@ -189,6 +191,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         pnft_id: { type: 'string', description: 'The sender pNFT ID' },
         bucket_id: { type: 'string', description: 'The bucket to spend from' },
         recipient_pnft: { type: 'string', description: 'The recipient pNFT ID' },
@@ -204,6 +207,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         pnft_id: { type: 'string', description: 'The pNFT ID' },
         from_bucket: { type: 'string', description: 'Source bucket ID' },
         to_bucket: { type: 'string', description: 'Destination bucket ID' },
@@ -265,6 +269,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         buyer_pnft: { type: 'string', description: 'Buyer pNFT ID' },
         ada_amount: { type: 'number', description: 'ADA to spend' },
       },
@@ -343,6 +348,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         pnft_id: { type: 'string' },
         pnft_level: { type: 'string', description: 'On-chain level. Do not invent Standard.' },
         user_address: { type: 'string' },
@@ -367,6 +373,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         pnft_id: { type: 'string' },
         pnft_level: { type: 'string' },
         user_address: { type: 'string' },
@@ -385,6 +392,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         pnft_id: { type: 'string' },
         user_address: { type: 'string' },
         escrow_id: { type: 'string' },
@@ -400,6 +408,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         pnft_id: { type: 'string' },
         user_address: { type: 'string' },
         bid_id: { type: 'string' },
@@ -417,6 +426,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         pnft_id: { type: 'string' },
         user_address: { type: 'string' },
         escrow_id: { type: 'string' },
@@ -432,6 +442,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         pnft_id: { type: 'string' },
         user_address: { type: 'string' },
         escrow_id: { type: 'string' },
@@ -485,6 +496,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         offerer_pnft: { type: 'string', description: 'The pNFT ID of the offerer' },
         what_type: { type: 'string', enum: ['Thing', 'Work', 'Access', 'Knowledge', 'Care'], description: 'Type of offering' },
         description: { type: 'string', description: 'Description of what is being offered' },
@@ -501,6 +513,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         founder_pnft: { type: 'string', description: 'The pNFT ID of the founder' },
         name: { type: 'string', description: 'Name of the collective' },
         bioregion: { type: 'string', description: 'Bioregion where collective is based' },
@@ -515,6 +528,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         collective_id: { type: 'string', description: 'The collective ID' },
         new_member_pnft: { type: 'string', description: 'The pNFT ID of the new member' },
         approver_pnft: { type: 'string', description: 'The pNFT ID of the approving existing member' },
@@ -528,6 +542,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         sender_pnft: { type: 'string', description: 'The sender pNFT ID' },
         sender_address: { type: 'string', description: 'The sender wallet address' },
         recipient_pnft: { type: 'string', description: 'The recipient pNFT ID' },
@@ -544,6 +559,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         offering_id: { type: 'string', description: 'The offering ID to accept' },
         accepter_pnft: { type: 'string', description: 'The pNFT ID of the accepter' },
         payment: { type: 'number', description: 'Payment amount in tokens' },
@@ -558,6 +574,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
+        payer_address: { type: 'string', description: 'addr_test1… wallet that pays fees and later signs the unsigned tx (selected read-only; nothing is signed here). Defaults to user_address.' },
         buyer_address: { type: 'string', description: 'The buyer wallet address' },
         ada_amount: { type: 'number', description: 'Amount of ADA to spend (1 ADA = 100 tokens on testnet)' },
       },
@@ -723,8 +740,8 @@ const TOOLS: Tool[] = [
             properties: {
               type: {
                 type: 'string',
-                enum: ['mint_pnft', 'create_offering', 'accept_offering', 'transfer', 'claim_ubi', 'record_impact', 'create_bucket', 'fund_bucket', 'spend_bucket', 'create_collective', 'add_collective_member', 'claim_grant'],
-                description: 'Action type',
+                enum: ['create_offering', 'accept_offering', 'transfer', 'claim_ubi', 'record_impact', 'create_bucket', 'fund_bucket', 'spend_bucket', 'create_collective', 'add_collective_member', 'claim_grant'],
+                description: 'Action type. The composed mint_pnft is retired; mint a Basic pNFT with build_mint_pnft.',
               },
               params: {
                 type: 'object',
