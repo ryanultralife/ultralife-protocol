@@ -616,3 +616,11 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
   - #30: the service CI job needs `workflow` scope.
   - records/memory/bioregion policies, all reference-script UTxOs, the pnft.bioregion_registry decision, the collective treasury script.
 - Tests: aiken 291/291; service jest 310/310 in 12 suites (main 273/273); rehearsal dry-run 27/27, offline-sim 25/25; GitHub CI (aiken) pass. No deploys, no env changes, nothing signed or submitted.
+
+## 2026-12-06 11:28 PM PT: UP-9 PR #31 merged as b610661
+
+- PR #31 merged to `main` as `b610661ead74514642bf2f20f70174fc8f1d9df4` (merge commit; head `1953fd95`) at Ryan's direct approval, before cross-vendor review.
+- GitHub Actions CI on `main` (run 113, aiken only) passed: https://github.com/ryanultralife/ultralife-protocol/actions/runs/47771149646
+- Production Vercel portal deploy `dpl_7c7mTveYEBhNQvDfjSbEzuJJ1YCh` of `main` at `b610661` became READY at 11:21 PM PT and is aliased to `ultralife-protocol-portal.vercel.app`. No service or MCP deploy. No env, flag, or `LOCAL_MODE` change.
+- Issue #28 stays open: the deployed preprod pNFT policy `7c9f5578…71fc` is built from old `pnft.ak` and needs a Ryan-signed preprod redeploy (which should drop the single-key DNA oracle). Comments: https://github.com/ryanultralife/ultralife-protocol/issues/28#issuecomment-7474900648 and https://github.com/ryanultralife/ultralife-protocol/pull/31#issuecomment-7474901155. #30 stays open (service CI job still needs `workflow` scope); not closed and no comment posted.
+- Holds still in force: no service/MCP deploy with `LOCAL_MODE` unset, no `NEXT_PUBLIC_PROTOCOL_API` pointed at a live `/build` host, no flags on, no signing, no mainnet. Cross-vendor review of #26, #27 and #31 is still owed.
