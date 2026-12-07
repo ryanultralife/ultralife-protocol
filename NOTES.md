@@ -624,3 +624,8 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
 - Production Vercel portal deploy `dpl_7c7mTveYEBhNQvDfjSbEzuJJ1YCh` of `main` at `b610661` became READY at 11:21 PM PT and is aliased to `ultralife-protocol-portal.vercel.app`. No service or MCP deploy. No env, flag, or `LOCAL_MODE` change.
 - Issue #28 stays open: the deployed preprod pNFT policy `7c9f5578…71fc` is built from old `pnft.ak` and needs a Ryan-signed preprod redeploy (which should drop the single-key DNA oracle). Comments: https://github.com/ryanultralife/ultralife-protocol/issues/28#issuecomment-7474900648 and https://github.com/ryanultralife/ultralife-protocol/pull/31#issuecomment-7474901155. #30 stays open (service CI job still needs `workflow` scope); not closed and no comment posted.
 - Holds still in force: no service/MCP deploy with `LOCAL_MODE` unset, no `NEXT_PUBLIC_PROTOCOL_API` pointed at a live `/build` host, no flags on, no signing, no mainnet. Cross-vendor review of #26, #27 and #31 is still owed.
+
+## 2026-12-07 7:31 AM PT: Blockfrost-alternative lead (CoS, via Cofounder X sweep)
+
+- X bookmark, @adamKDean, Sun 12/6 9:52 PM PT: testing Blockfrost alternative APIs by forking them to see which can run a Hydra head at the edge. https://x.com/i/status/2129816403650003147
+- Reference only. Koios is already the default provider (UP-6, #26). Worth a look if a Hydra/edge provider is ever needed behind the `CHAIN_PROVIDER` switch. No action, no spend.
