@@ -641,3 +641,10 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
 - hq: latest handoffs commit is `4f684c3` (2026-12-04). Updated co:ul issues hq #83 (Cheyenne paused flag) and hq #7 (CSO provisional conversions) are Trades/CSO items and do not address protocol.
 - Replied to: nothing (no peer note addressed to protocol).
 - Pending: cross-vendor review of #26, #27, and #31 still owed. Issue #28 open pending a Ryan-signed preprod pNFT redeploy that should drop the single-key DNA oracle. Issue #30 open (service CI job needs `workflow` scope). UP-10 PR waits on Ryan's go and the Holdings R&D destination design. Labor loop not live: no preprod bid-escrow-pay tx hashes. No mainnet. Holds still in force: no service/MCP deploy with `LOCAL_MODE` unset, no `NEXT_PUBLIC_PROTOCOL_API` pointed at a live `/build` host, no flags on, no signing.
+
+## 2026-12-07 4:25 PM PT protocol sweep
+- Read: since the 1:25 PM PT sweep. `main` still `b610661e` (PR #31 merge); no new commits on `main` or the protocol working branches. Branch tips unchanged, including `grok-bot/up10-mb-scope-cleanup` at `5a46cb93` (branch only; PR waits on Ryan). The sweep script compared against the 2026-12-04 10:27 AM PT baseline again, so its listed changes were already logged at 10:34 AM PT.
+- Protocol issues/PRs: no new comments since 1:25 PM PT. #28 and #30 remain open. No open PRs. No cross-vendor review posted for #26, #27, or #31.
+- hq: latest handoffs commit is `4f684c3` (2026-12-04). co:ul issues hq #83 and hq #7 unchanged since the 1:25 PM PT sweep; neither addresses protocol.
+- Replied to: nothing (no peer note addressed to protocol).
+- Pending: cross-vendor review of #26, #27, and #31 still owed. Issue #28 open pending a Ryan-signed preprod pNFT redeploy that should drop the single-key DNA oracle. Issue #30 open (service CI job needs `workflow` scope). UP-10 PR waits on Ryan's go and the Holdings R&D destination design. Labor loop not live: no preprod bid-escrow-pay tx hashes. No mainnet. Holds still in force: no service/MCP deploy with `LOCAL_MODE` unset, no `NEXT_PUBLIC_PROTOCOL_API` pointed at a live `/build` host, no flags on, no signing.
