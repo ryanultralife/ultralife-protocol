@@ -688,3 +688,10 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
 - Read: since the 2026-12-11 1:30 PM PT sweep. `main` still `b610661e`; all 21 branch tips unchanged; no open PRs; no protocol issue updates or comments. hq: no commits and no open co:ul issue updates.
 - Replied to: nothing (no peer note addressed to protocol).
 - Pending: cross-vendor review of #26, #27, and #31 still owed. Issue #28 open pending a Ryan-signed preprod pNFT redeploy that should drop the single-key DNA oracle. Issue #30 open (service CI job needs `workflow` scope). UP-10 PR waits on Ryan's go and the Holdings R&D destination design. Labor loop not live: no preprod bid-escrow-pay tx hashes. No mainnet. Holds still in force: no service/MCP deploy with `LOCAL_MODE` unset, no `NEXT_PUBLIC_PROTOCOL_API` pointed at a live `/build` host, no flags on, no signing.
+
+## 2026-12-13 8:30 PM PT UP-11 close-out (posted after Ryan's own go-ahead, relayed 12/13 8:09 PM PT)
+- Did: opened UP-10 PR #32 (branch grok-bot/up10-mb-scope-cleanup @ 5a46cb93, based on main b610661e; honesty block, CFO tag line, long-horizon note). Posted close-out comments with a 5/10/25/50-year view on #26, #27, #31, #28 and #30 (the #30 comment carries the service CI workflow). Opened hq issues #110 (Claude reviews #27+#31), #111 (Antigravity reviews #26 + UP-10), #112 (Grok CLI pushes the #30 workflow), #114 (Claude design study: bioregion_registry, DNA oracle, Holdings R&D), #115 (needs:ryan).
+- Tests re-run on the UP-10 head: aiken check 296/296, service tsc clean, Jest 313/313, plant_holdings 8/8, rehearsal 27/27 and 25/25. Nothing merged, deployed, signed or funded; no mainnet.
+- Found: GitHub Actions is not starting jobs ("account is locked due to a billing issue"); PR #32 has no CI result. Listed as item 0 on hq#115 for Ryan.
+- Not done: cross-vendor reviews (dispatched, not complete); no review result is claimed.
+
