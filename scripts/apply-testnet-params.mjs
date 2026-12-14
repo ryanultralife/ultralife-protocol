@@ -166,11 +166,18 @@ async function main() {
       encodeList([encodeBytes(walletPkh)]),  // oracle_list
     ]),
 
-    // GrantsConfig: token_policy, pnft_policy, governance_contract
+    // GrantsConfig: token_policy, token_name, pnft_policy, claim_records,
+    // fee_pool, seed_pool, holdings_rd_bucket.
+    // holdings_rd_bucket is the blocked sentinel, not a real script hash.
+    // Do not deploy grants parameterized with this value.
     'grants': encodeConstructor(0, [
       encodeBytes(zeroPolicy),        // token_policy
+      encodeBytes(zeroAssetName),     // token_name
       encodeBytes(zeroPolicy),        // pnft_policy
-      encodeBytes(zeroHash),          // governance_contract
+      encodeBytes(zeroHash),          // claim_records
+      encodeBytes(zeroHash),          // fee_pool
+      encodeBytes(zeroHash),          // seed_pool
+      encodeBytes(Buffer.from('TODO_HOLDINGS_RD_BUCKET_NOT_DEPLOYABLE').toString('hex')), // holdings_rd_bucket BLOCKED
     ]),
 
     // RemediationConfig: pnft_policy, oracle_list

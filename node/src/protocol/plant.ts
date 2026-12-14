@@ -4,7 +4,6 @@ export const FEE_FLOOR = 5_000_000;
 export const PLANTS = {
   intec: { id: "intec-site", name: "Intec site", collective: "collective_intec" },
   tric: { id: "reno-tric", name: "Reno / Tahoe-Reno Industrial Center", collective: "collective_reno_tric" },
-  prime: { id: "mechanical-battery", name: "Mechanical Battery", bucket: "bucket_mb_prime" },
 } as const;
 
 export const SEED_POOLS = [
@@ -105,7 +104,8 @@ export type PlantState = {
   tickets: GrantTicket[];
   claims: Offtake[];
   feePool: { ada: number; ultra: number; floor: number };
-  primeBucketUltra: number;
+  /// Design/Machine close credits a Holdings labeled R&D allocation, not a direct Mechanical Battery path.
+  holdingsRdBucketUltra: number;
 };
 
 const RANK: Record<ControlClass, number> = {
@@ -123,7 +123,7 @@ export function emptyPlant(): PlantState {
     tickets: [],
     claims: [],
     feePool: { ada: 20_000_000, ultra: 0, floor: FEE_FLOOR },
-    primeBucketUltra: 0,
+    holdingsRdBucketUltra: 0,
   };
 }
 
@@ -326,14 +326,17 @@ export function closeGrant(
   const tickets = plant.tickets.map((t) =>
     t.id === ticket.id ? { ...t, unitsRemaining: t.unitsRemaining - 1 } : t,
   );
-  const prime = ticket.account === "design" || ticket.account === "machine" ? plant.primeBucketUltra + 1 : plant.primeBucketUltra;
+  const holdings =
+    ticket.account === "design" || ticket.account === "machine"
+      ? plant.holdingsRdBucketUltra + 1
+      : plant.holdingsRdBucketUltra;
   return {
     ok: true,
     refunded: false,
     plant: {
       ...plant,
       tickets,
-      primeBucketUltra: prime,
+      holdingsRdBucketUltra: holdings,
       feePool: { ...plant.feePool, ultra: plant.feePool.ultra + (ticket.feeSkimBps > 0 ? 1 : 0) },
     },
   };

@@ -76,11 +76,26 @@ describe('placeholder guards cover every MCP build_* action (#30)', () => {
     ['purchase_from_pool', ['contracts.treasury', 'contracts.token_policy']],
     ['spend_bucket', ['contracts.spending_bucket', 'contracts.token_policy', 'referenceScripts.spending_bucket']],
     ['transfer_between_buckets', ['contracts.spending_bucket', 'referenceScripts.spending_bucket']],
+    ['close_ticket', ['contracts.token_policy', 'contracts.grants', 'contracts.holdings_rd_bucket', 'referenceScripts.grants']],
   ])('%s', (action, missing) => {
     expect(findPlaceholdersForActions(fresh(), [action]).sort()).toEqual([...missing].sort());
   });
 });
 
+
+describe('holdings_rd_bucket placeholder is BLOCKED / not deployable (UP-10)', () => {
+  it('defaults to the loud TODO sentinel that isPlaceholder treats as not deployed', () => {
+    expect(TESTNET_CONFIG.contracts.holdings_rd_bucket).toBe('TODO_HOLDINGS_RD_BUCKET_NOT_DEPLOYABLE');
+    expect(findPlaceholdersForActions(fresh(), ['close_ticket'])).toContain('contracts.holdings_rd_bucket');
+  });
+
+  it('a real 56-hex script hash is no longer a placeholder', () => {
+    const c = fresh();
+    c.contracts.holdings_rd_bucket = 'aa'.repeat(28);
+    expect(findPlaceholdersForActions(c, ['close_ticket'])).not.toContain('contracts.holdings_rd_bucket');
+    expect(validateConfigFormat(c)).toEqual([]);
+  });
+});
 describe('computed preprod applied hashes come from current source + rehearsal profile (#28)', () => {
   const applied = applyPreprodRehearsal();
 

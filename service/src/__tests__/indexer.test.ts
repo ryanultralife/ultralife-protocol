@@ -56,6 +56,7 @@ const testConfig: UltraLifeConfig = {
     spending_bucket: 'addr_test1_bucket',
     ultralife_validator: 'addr_test1_ultralife',
     fee_pool: 'addr_test1_fee',
+    holdings_rd_bucket: 'TODO_HOLDINGS_RD_BUCKET_NOT_DEPLOYABLE',
   },
   referenceScripts: {
     pnft_mint: { txHash: 'test_tx', outputIndex: 0 },

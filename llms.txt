@@ -20,7 +20,7 @@ Optional header on a live node: X-UltraLife-Session
 - Never Produce or Transfer a restricted lot without a live ControlAttest. Never strip dest_policy.
 - A pool ticker is not a bioregion. Parameters are not a DRep vote. Midnight is not a dependency.
 - The $20M raise is SPV cash + WorkTickets. Unallocated ULTRA is not that raise.
-- Mechanical Battery prime work settles in ULTRA to their bucket.
+- Trades money reaches Mechanical Battery only via Holdings as a labeled R&D allocation, never directly from a protocol contract. Design/machine close payments go to a Holdings-controlled script (unset / not deployable until one exists).
 - ADA is the L1 royalty. fee_pool under its floor halts new L1 mints.
 - Clarity is not a license. The SEC Innovation Exemption is not this product.
 - The agent builds unsigned transactions. The wallet signs. Validators enforce.

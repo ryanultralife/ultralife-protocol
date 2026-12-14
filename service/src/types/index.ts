@@ -1112,6 +1112,10 @@ export interface ContractAddresses {
   spending_bucket: Address;
   ultralife_validator: Address;
   fee_pool: Address;
+  /// Holdings-controlled script hash for Design/Machine close (labeled R&D).
+  /// Default TODO_HOLDINGS_RD_BUCKET_NOT_DEPLOYABLE is BLOCKED / not deployable.
+  /// Must be a script hash, not a single admin or founder key. No Holdings script is configured yet.
+  holdings_rd_bucket: PolicyId;
 }
 
 // Reference scripts for all validators

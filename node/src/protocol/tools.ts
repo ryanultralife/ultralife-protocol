@@ -438,7 +438,7 @@ export const AGENT_TOOLS = [
     type: "function" as const,
     function: {
       name: "close_ticket",
-      description: "Close one unit against a record. Design and machine accounts pay Mechanical Battery's bucket in ULTRA.",
+      description: "Close one unit against a record. Design and machine accounts pay ULTRA to the Holdings R&D bucket, never directly to Mechanical Battery.",
       parameters: {
         type: "object",
         properties: {
@@ -453,7 +453,7 @@ export const AGENT_TOOLS = [
     type: "function" as const,
     function: {
       name: "inspect_tickets",
-      description: "Funded units, remaining units, prime bucket ULTRA, and fee_pool skim.",
+      description: "Funded units, remaining units, Holdings R&D bucket ULTRA, and fee_pool skim.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
   },
@@ -962,7 +962,7 @@ export async function executeTool(
         await commitPlant(state, "close-ticket", ["grants.grants.spend"], closed.plant),
         closed.refunded
           ? "refund_slot passed. Remaining units voided. Junior lots were not eaten."
-          : "Ticket unit closed. Design or machine work pays the Mechanical Battery bucket in ULTRA.",
+          : "Ticket unit closed. Design or machine work pays ULTRA to the Holdings R&D bucket, never directly to Mechanical Battery.",
       );
     }
     case "inspect_tickets": {
@@ -973,7 +973,7 @@ export async function executeTool(
         summary: JSON.stringify({
           face,
           remainingFace: open,
-          primeBucketUltra: state.plant.primeBucketUltra,
+          holdingsRdBucketUltra: state.plant.holdingsRdBucketUltra,
           feePool: state.plant.feePool,
           tickets: state.plant.tickets,
           claims: state.plant.claims,
