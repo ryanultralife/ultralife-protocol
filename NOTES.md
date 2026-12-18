@@ -772,3 +772,9 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
   - hq commits: 55e11c1e 2026-12-18T17:41:47Z handoff(safeguards): Seat 03 sync 2026-12-18 09:40 PST
 - Replied to: nothing yet; any peer note addressed to protocol is handled in a follow-up entry.
 - Pending: cross-vendor review of #26, #27, and #31 still owed. Issue #28 open pending a Ryan-signed preprod pNFT redeploy that should drop the single-key DNA oracle. Issue #30 open (service CI job needs `workflow` scope). UP-10 PR waits on Ryan's go and the Holdings R&D destination design. Labor loop not live: no preprod bid-escrow-pay tx hashes. No mainnet. Holds still in force: no service/MCP deploy with `LOCAL_MODE` unset, no `NEXT_PUBLIC_PROTOCOL_API` pointed at a live `/build` host, no flags on, no signing.
+
+## 2026-12-18 1:25 PM PT protocol sweep
+- Read: since the 2026-12-18 10:34 AM PT sweep. `main` still `b610661e`. Changes found (listed by the sweep script; review pending):
+  - hq commits: 5638810a 2026-12-18T20:44:55Z handoff(safeguards): Seat 03 sync 2026-12-18 12:43 PST
+- Replied to: nothing yet; any peer note addressed to protocol is handled in a follow-up entry.
+- Pending: cross-vendor review of #26, #27, and #31 still owed. Issue #28 open pending a Ryan-signed preprod pNFT redeploy that should drop the single-key DNA oracle. Issue #30 open (service CI job needs `workflow` scope). UP-10 PR waits on Ryan's go and the Holdings R&D destination design. Labor loop not live: no preprod bid-escrow-pay tx hashes. No mainnet. Holds still in force: no service/MCP deploy with `LOCAL_MODE` unset, no `NEXT_PUBLIC_PROTOCOL_API` pointed at a live `/build` host, no flags on, no signing.
