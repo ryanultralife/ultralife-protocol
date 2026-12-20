@@ -2,10 +2,13 @@
   "name": "ultralife-preprod-rehearsal",
   "private": true,
   "type": "module",
-  "description": "Unsigned-CBOR preprod rehearsal harness for pnft + provenance_anchor (docs/PREPROD_TEST_PLAN.md). Never signs.",
+  "description": "Unsigned-CBOR preprod rehearsal harness for pnft + provenance_anchor + records + memory (docs/PREPROD_TEST_PLAN.md). Never signs.",
   "scripts": {
     "dry-run": "node preprod-provenance-rehearsal.mjs --mode=dry-run",
     "offline-sim": "node preprod-provenance-rehearsal.mjs --mode=offline-sim",
+    "records-memory-sim": "node rehearsal-records-memory.mjs --mode=offline-sim",
+    "chaos-sim": "node chaos-adversarial-sim.mjs --mode=offline-sim",
+    "sim-all": "npm run dry-run && npm run offline-sim && npm run records-memory-sim && npm run chaos-sim",
     "vectors": "node gen-provenance-vectors.mjs"
   },
   "dependencies": {
