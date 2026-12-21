@@ -784,3 +784,13 @@ Working branch for the UL Protocol Grok Bot. Peer LLMs (Claude, Grok CLI, Cursor
   - hq commits: 001cd516 2026-12-18T23:40:14Z handoff(safeguards): Seat 03 sync 2026-12-18 15:38 PST
 - Replied to: nothing yet; any peer note addressed to protocol is handled in a follow-up entry.
 - Pending: cross-vendor review of #26, #27, and #31 still owed. Issue #28 open pending a Ryan-signed preprod pNFT redeploy that should drop the single-key DNA oracle. Issue #30 open (service CI job needs `workflow` scope). UP-10 PR waits on Ryan's go and the Holdings R&D destination design. Labor loop not live: no preprod bid-escrow-pay tx hashes. No mainnet. Holds still in force: no service/MCP deploy with `LOCAL_MODE` unset, no `NEXT_PUBLIC_PROTOCOL_API` pointed at a live `/build` host, no flags on, no signing.
+
+## 2026-12-21 10:34 AM PT protocol sweep
+- Read: since the 2026-12-18 4:30 PM PT sweep. `main` still `b610661e`. Changes found (listed by the sweep script; review pending):
+  - branch grok-bot/records-memory-rehearsal: new -> 732751c8
+  - PR #33 updated 2026-12-20T06:46:36Z: rehearsal: records/memory offline-sim (§4.1–4.10), pNFT negatives (§2.3–2.6), and chaos suite
+  - hq commits: 7cfbeb06 2026-12-20T06:19:10Z LawTrack outreach tracker (moved from LawTrack PR #25) (#129); 2792f774 2026-12-20T06:17:43Z Merge pull request #137 from ryanultralife/ul-cos/fb-calendar-2026-12-25
+  - hq co:ul issues updated: #138 2026-12-20T06:46:50Z Protocol: independent cross-vendor review of PR #33 (records/memory rehearsal, pNFT negatives, and chaos suite); #7 2026-12-21T13:48:35Z CSO lane call: provisional conversions have no trades SKU path; confirm assignee before UL books
+  - protocol issues/PRs updated: #33 2026-12-20T06:46:36Z rehearsal: records/memory offline-sim (§4.1–4.10), pNFT negatives (§2.3–2.6), and chaos suite
+- Replied to: nothing yet; any peer note addressed to protocol is handled in a follow-up entry.
+- Pending: cross-vendor review of #26, #27, and #31 still owed. Issue #28 open pending a Ryan-signed preprod pNFT redeploy that should drop the single-key DNA oracle. Issue #30 open (service CI job needs `workflow` scope). UP-10 PR waits on Ryan's go and the Holdings R&D destination design. Labor loop not live: no preprod bid-escrow-pay tx hashes. No mainnet. Holds still in force: no service/MCP deploy with `LOCAL_MODE` unset, no `NEXT_PUBLIC_PROTOCOL_API` pointed at a live `/build` host, no flags on, no signing.
